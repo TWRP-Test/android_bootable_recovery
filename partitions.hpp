@@ -877,8 +877,8 @@ public:
   void RemoveUeventDevices(const std::string& sysfs_path);
 
   // Removes subpartitions from the partitions_ vector for a matched uevent device
-  // Handle uevent data
-  void HandleUevent(const UeventBlockData& uevent_data);
+  // Returns true if the block event matched a hotplug fstab entry.
+  bool HandleUevent(const UeventBlockData& uevent_data);
 
   // Opens the uevent netlink socket
   void SetupUevent();

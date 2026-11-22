@@ -3117,7 +3117,10 @@ void TWPartitionManager::RemoveUeventDevices(const std::string& sysfs_path) {
   }
 }
 
-void TWPartitionManager::HandleUevent(const UeventBlockData& uevent_data) {
+bool TWPartitionManager::HandleUevent(const UeventBlockData& uevent_data) {
+  const auto& action = uevent_data.action;
+  if (action != "add" && action != "change" && action != "remove") return false;
+
   twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   for (TWPartition* partition : partitions_) {
     if (!partition->sysfs_entry_.empty()) {
@@ -3134,9 +3137,9 @@ void TWPartitionManager::HandleUevent(const UeventBlockData& uevent_data) {
           // The disk's add event can arrive before its partitions.
           // Rescan using the disk path, not the new partition as a
           // wildcard prefix (sda1* would miss sda2).
-          if (uevent_data.action == "add" || uevent_data.action == "change") {
+          if (action == "add" || action == "change") {
             partition->FindActualBlockDevice();
-          } else if (uevent_data.action == "remove") {
+          } else if (action == "remove") {
             const std::string block = fs::path("/dev/block") / uevent_data.block_device;
             for (auto it = partitions_.begin(); it != partitions_.end(); ++it) {
               TWPartition* child = *it;
@@ -3153,24 +3156,22 @@ void TWPartitionManager::HandleUevent(const UeventBlockData& uevent_data) {
               }
             }
           }
-          return;
+          return true;
         }
-        if (uevent_data.action == "add") {
+        if (action == "add") {
           partition->primary_block_device_ = fs::path("/dev/block") / uevent_data.block_device;
           partition->alternate_block_device_ = partition->primary_block_device_;
           partition->is_present_ = true;
           LOGINFO("Found a match '%s' '%s'\n", uevent_data.block_device.c_str(), device.c_str());
           partition->FindActualBlockDevice();
-          return;
-        }
-        if (uevent_data.action == "remove") {
+        } else if (action == "remove") {
           partition->is_present_ = false;
           partition->primary_block_device_ = "";
           partition->actual_block_device_ = "";
           RemoveUeventDevices(partition->mount_point_);
           partition->has_sub_partition_ = false;
-          return;
         }
+        return true;
       }
     }
   }
@@ -3178,7 +3179,8 @@ void TWPartitionManager::HandleUevent(const UeventBlockData& uevent_data) {
   // Unrelated block events must not query BootControl merely to suppress a log.
   LOGINFO("Found no matching fstab entry for uevent device '%s' - %s\n",
           uevent_data.sysfs_path.c_str(),
-          uevent_data.action.c_str());
+          action.c_str());
+  return false;
 }
 
 void TWPartitionManager::SetupUevent() {
@@ -3316,7 +3318,7 @@ void TWPartitionManager::ResyncUeventDevices() {
 void TWPartitionManager::ReadUevent(bool force_resync) {
   uevent_overrun_ |= force_resync;
   bool drained = false;
-  bool block_event = false;
+  bool matched_event = false;
   for (int count = 0; count < 64; ++count) {
     char buf[4096];
     const auto len = uevent_kernel_multicast_recv(uevent_pfd.fd, buf, sizeof(buf));
@@ -3337,13 +3339,12 @@ void TWPartitionManager::ReadUevent(bool force_resync) {
     }
     const UeventBlockData data = GetEventBlockValues(std::string_view(buf, len));
     if (data.subsystem == "block" && (data.type == "disk" || data.type == "partition")) {
-      HandleUevent(data);
-      block_event = true;
+      matched_event |= HandleUevent(data);
     }
   }
   // Keep the overflow bound, and reconcile each block batch only once.
   const bool recover_overrun = uevent_overrun_ && (drained || ++uevent_dirty_batches_ >= 4);
-  if (block_event || recover_overrun) {
+  if (matched_event || recover_overrun) {
     uevent_overrun_ = false;
     uevent_dirty_batches_ = 0;
     ResyncUeventDevices();
