@@ -43,6 +43,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -55,7 +56,9 @@
 #include <cutils/uevent.h>
 #include <fstab/fstab.h>
 #include <libavb_user/libavb_user.h>
+#include <libdm/dm.h>
 #include <liblp/builder.h>
+#include <liblp/liblp.h>
 #include <libsnapshot/snapshot.h>
 
 #include "data.hpp"
@@ -3411,11 +3414,9 @@ std::string TWPartitionManager::GetBarePartitionName(const std::string& mountpoi
 }
 
 static std::string GetByNamePath(const std::string& partition_name) {
-  for (const char* dir : {"/dev/block/bootdevice/by-name", "/dev/block/by-name"}) {
-    const fs::path path = fs::path(dir) / partition_name;
-    if (access(path.c_str(), F_OK) == 0) return path;
-  }
-  return fs::path("/dev/block/by-name") / partition_name;
+  const auto bootdevice = fs::path("/dev/block/bootdevice/by-name") / partition_name;
+  if (access(bootdevice.c_str(), F_OK) == 0) return bootdevice;
+  return android::fs_mgr::PartitionOpener().GetDeviceString(partition_name);
 }
 
 bool TWPartitionManager::PrepareSuperVolume(TWPartition* twrpPart) {
@@ -3593,79 +3594,112 @@ void TWPartitionManager::UnlockBlockPartitions() {
   }
 }
 
-// Destroys a logical partition only if its mapper node exists; ENOENT means it
-// was never mapped (or is already gone), which counts as success.
-static bool DestroyIfMapped(const std::string& name) {
-  const auto mapper_path = fs::path("/dev/block/mapper") / name;
-  struct stat st{};
-  if (lstat(mapper_path.c_str(), &st) != 0) {
-    if (errno == ENOENT) {
-      LOGINFO("dynamic partition %s is already unmapped\n", name.c_str());
-      return true;
-    }
-    LOGERR("Unable to inspect dynamic partition %s: %s\n", name.c_str(), strerror(errno));
-    return false;
-  }
-  if (DestroyLogicalPartition(name)) return true;
-  // It may have disappeared between lstat() and destruction.
-  if (lstat(mapper_path.c_str(), &st) != 0 && errno == ENOENT) return true;
-  return false;
-}
-
 bool TWPartitionManager::UnmapSuperDevices() {
+  twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
 #ifndef TW_EXCLUDE_APEX
   TwrpApex::Unmount();
 #endif
-  for (auto iter = partitions_.begin(); iter != partitions_.end();) {
-    TWPartition* partition = *iter;
-    LOGINFO("Checking partition: %s\n", partition->GetMountPoint().c_str());
-    if (!partition->is_super_) {
-      ++iter;
+  auto& dm = android::dm::DeviceMapper::Instance();
+  std::set<std::string> partition_names;
+  const bool has_boot_slots = DataManager::GetStrValue("tw_has_boot_slots") == "1";
+  const auto suffix = has_boot_slots ? GetActiveSlotSuffix() : std::string{};
+  for (auto* partition : partitions_) {
+    if (!partition->is_super_) continue;
+    if (!partition->Unmount(false)) {
+      LOGERR("Unable to unmount %s before removing dynamic partitions\n",
+             partition->GetMountPoint().c_str());
+      return false;
+    }
+    std::optional<std::string> dm_name;
+    if (!partition->actual_block_device_.empty()) {
+      dm_name = dm.GetDmDeviceNameByPath(partition->actual_block_device_);
+    }
+    partition_names.insert(dm_name ? *dm_name
+                                  : GetBarePartitionName(partition->GetMountPoint()) + suffix);
+  }
+
+  // Let libsnapshot tear down any OTA-managed mappings for the booted slot.
+  // Keep /metadata mounted while it reads the update state and removes mappings.
+  std::unique_ptr<android::snapshot::SnapshotManager> snapshots;
+  std::unique_ptr<android::snapshot::AutoDevice> ota_metadata;
+  bool has_snapshot_update = false;
+  if (android::base::GetBoolProperty("ro.virtual_ab.enabled", false)) {
+    snapshots = android::snapshot::SnapshotManager::NewForFirstStageMount();
+    ota_metadata = snapshots->EnsureMetadataMounted();
+    has_snapshot_update = ota_metadata && ota_metadata->HasDevice() &&
+                          snapshots->GetUpdateState() != android::snapshot::UpdateState::None;
+    if (has_snapshot_update && !snapshots->UnmapAllPartitionsInRecovery()) {
+      LOGERR("Unable to unmap snapshot partitions for the booted slot\n");
+      return false;
+    }
+  }
+
+  // Include logical partitions missing from fstab, including mappings left by an OTA.
+  // Retrofit devices can store each slot's metadata on a different block device.
+  const auto boot_suffix = fs_mgr_get_slot_suffix();
+  const unsigned slot_count = has_boot_slots || !boot_suffix.empty() ? 2 : 1;
+  const auto boot_slot = android::fs_mgr::SlotNumberForSlotSuffix(boot_suffix);
+  for (unsigned index = 0; index < slot_count; ++index) {
+    const auto slot = (boot_slot + index) % slot_count;
+    const auto super = GetByNamePath(fs_mgr_get_super_partition_name(slot));
+    if (access(super.c_str(), F_OK) != 0) continue;
+    const auto metadata = android::fs_mgr::ReadMetadata(super, slot);
+    if (!metadata) {
+      LOGINFO("Unable to read Super metadata for slot %u from %s\n", slot, super.c_str());
       continue;
     }
-
-    std::string blk_device_partition = GetBarePartitionName(partition->GetMountPoint());
-    if (DataManager::GetStrValue("tw_has_boot_slots") ==
-        "1") blk_device_partition += GetActiveSlotSuffix();
-    partition->Unmount(false);
-    LOGINFO("removing dynamic partition: %s\n", blk_device_partition.c_str());
-    bool destroyed = DestroyIfMapped(blk_device_partition);
-
-    // Snapshot builds keep a <name>-cow mapper entry alongside the base one.
-    const std::string cow_partition = std::format("{}-cow", blk_device_partition);
-    const auto cow_partition_path = fs::path("/dev/block/mapper") / cow_partition;
-    if (struct stat st{}; lstat(cow_partition_path.c_str(), &st) == 0) {
-      LOGINFO("removing cow partition: %s\n", cow_partition.c_str());
-      // Attempt both, then AND: a cow success must not mask a base failure.
-      const bool cow_destroyed = DestroyIfMapped(cow_partition);
-      destroyed = destroyed && cow_destroyed;
+    for (const auto& partition : metadata->partitions) {
+      partition_names.insert(android::fs_mgr::GetPartitionName(partition));
     }
+  }
+  partition_names.erase("userdata");
 
-    iter = partitions_.erase(iter);
+  constexpr const char* layers[] = {"", "-user-cow", "-cow", "-cow-img", "-base", "-src"};
+  std::set<std::string> mapped;
+  const auto list_mappings = [&] {
+    std::vector<android::dm::DeviceMapper::DmBlockDevice> devices;
+    if (!partition_names.empty() && !dm.GetAvailableDevices(&devices)) {
+      LOGERR("Unable to list device-mapper devices\n");
+      return false;
+    }
+    mapped.clear();
+    for (const auto& device : devices) mapped.insert(device.name());
+    return true;
+  };
+  if (!list_mappings()) return false;
+
+  if (has_snapshot_update) {
+    for (const auto& name : partition_names) {
+      if (!std::ranges::any_of(layers, [&](const char* layer) {
+            return mapped.contains(name + layer);
+          })) {
+        continue;
+      }
+      if (!snapshots->UnmapUpdateSnapshotIfExists(name)) {
+        LOGERR("Unable to unmap recorded snapshot for %s\n", name.c_str());
+        return false;
+      }
+    }
+    if (!list_mappings()) return false;
+  }
+
+  // Remove the remaining top-level devices before their backing devices.
+  for (const auto layer : layers) {
+    for (const auto& partition_name : partition_names) {
+      const auto name = partition_name + layer;
+      if (mapped.erase(name) == 0) continue;
+      LOGINFO("Removing dynamic partition mapping: %s\n", name.c_str());
+      if (!dm.DeleteDeviceIfExists(name)) return false;
+    }
+  }
+
+  std::erase_if(partitions_, [](TWPartition* partition) {
+    if (!partition->is_super_) return false;
     delete partition;
-    if (!destroyed) return false;
-  }
-
-  // Sweep mapper entries with no fstab partition (e.g. leftovers from an
-  // interrupted update).
-  for (std::error_code ec; const auto& entry : fs::directory_iterator("/dev/block/mapper", ec)) {
-    if (fs::symlink_status(entry.path(), ec).type() != fs::file_type::symlink) continue;
-    const std::string partition = entry.path().filename();
-    if (partition == "userdata") continue;
-    // FindActualBlockDevice creates <name> -> <name>_a/_b aliases, not dm devices.
-    // Read the link itself so aliases remain recognizable after their target is unmapped.
-    const auto target = fs::read_symlink(entry.path(), ec);
-    if (!ec && (target == entry.path().string() + "_a" ||
-                target == entry.path().string() + "_b")) {
-      LOGINFO("Skipping slot alias: %s\n", partition.c_str());
-      continue;
-    }
-    LOGINFO("removing dynamic partition: %s\n", partition.c_str());
-    if (!DestroyIfMapped(partition)) return false;
-  }
+    return true;
+  });
   return true;
 }
-
 
 bool TWPartitionManager::CheckPendingMerges() {
   const auto sm = android::snapshot::SnapshotManager::NewForFirstStageMount();
