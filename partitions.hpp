@@ -883,8 +883,6 @@ public:
   // Opens the uevent netlink socket
   void SetupUevent();
 
-  static UeventBlockData GetEventBlockValues(char* buf, int len);
-
   // Drains hotplug events; GUI2 calls this from its storage worker.
   void ReadUevent(bool force_resync = false);
 

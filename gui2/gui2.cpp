@@ -6470,9 +6470,14 @@ static void gui2_loop_after_present(void*, bool presented) {
 
 static void gui2_loop_before_render(void*) {
   if (!shell_ready) return;
+  status_controller.refresh_if_requested();
   rendered_install_page = page_router.current() == page_kind::INSTALL_PROGRESS;
   rendered_decrypt_page = page_router.current() == page_kind::DECRYPT_PROGRESS;
   rendered_page_sequence = page_sequence;
+}
+
+void gui2_notify_battery_changed(int capacity, bool charging) {
+  status_controller.set_battery_status({capacity, charging});
 }
 
 int gui2_start(const gui2_context* context) {

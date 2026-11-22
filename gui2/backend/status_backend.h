@@ -7,6 +7,11 @@ namespace gui2_backend {
 
 class settings_store;
 
+struct battery_status {
+  int capacity = 0;
+  bool charging = false;
+};
+
 struct status_snapshot {
   std::string time_text;
   int battery_percentage = 0;
@@ -14,13 +19,11 @@ struct status_snapshot {
   bool battery_valid = false;
 };
 
-// The status bar values the legacy theme shows: tw_time, and tw_battery as the
-// battery monitor in twrp.cpp writes it.
 class status_backend final {
  public:
   explicit status_backend(settings_store* settings) : settings_(settings) {}
 
-  status_snapshot snapshot() const;
+  status_snapshot snapshot(battery_status battery) const;
 
  private:
   settings_store* settings_;

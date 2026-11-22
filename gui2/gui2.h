@@ -58,4 +58,7 @@ struct gui2_context {
 // Starts GUI2 and owns its display, input, and event loop.
 int gui2_start(const gui2_context* context);
 
+// Publishes the latest battery reading from the battery monitor thread.
+void gui2_notify_battery_changed(int capacity, bool charging);
+
 #endif

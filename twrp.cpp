@@ -16,18 +16,21 @@
 	along with TWRP.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <poll.h>
+#include <sys/eventfd.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#include <chrono>
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
-#include <format>
 #include <fstream>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <condition_variable>
 #include <mutex>
@@ -54,10 +57,13 @@
 #include "gui2/backend/twrp_wipe_backend.h"
 #include "gui2/backend/twrp_background_backend.h"
 
+#include <android-base/parseint.h>
 #include <android-base/properties.h>
+#include <android-base/unique_fd.h>
 #include "twrpminui/minui.h"
 #include <android-base/strings.h>
 #include <cutils/properties.h>
+#include <cutils/uevent.h>
 
 #include "data.hpp"
 #include "openrecoveryscript.hpp"
@@ -65,6 +71,7 @@
 #include "set_metadata.h"
 #include "twcommon.h"
 #include "twrp_functions.hpp"
+#include "twrp_uevent.h"
 #include "variables.h"
 #include "gui2/console/stdio_adapter.h"
 #include "gui2/console/messages.h"
@@ -80,12 +87,6 @@ namespace fs = std::filesystem;
 
 TWPartitionManager PartitionManager;
 bool datamedia;
-
-static void MonitorBattery();
-
-static void startBatteryMonitor() {
-  std::thread(MonitorBattery).detach();
-}
 
 static void ProcessFastbootdMode() {
   LOGINFO("starting fastboot\n");
@@ -523,53 +524,109 @@ static void Reboot() {
   else TWFunc::TwReboot(SYSTEM);
 }
 
-static constexpr auto kBatteryPollInterval = std::chrono::milliseconds(250);
-
-#ifdef TW_USE_LEGACY_BATTERY_SERVICES
-static constexpr int kBatteryHiddenSentinelLow = 0;
-static constexpr int kBatteryHiddenSentinelHigh = 101;
-
-static BatteryInfo ReadLegacyBattery() {
+static const fs::path& BatterySysfsPath() {
 #ifdef TW_CUSTOM_BATTERY_PATH
-  const auto battery_path = fs::path(TW_CUSTOM_BATTERY_PATH);
+  static const fs::path battery_path(TW_CUSTOM_BATTERY_PATH);
 #else
-  const auto battery_path = fs::path("/sys/class/power_supply/battery");
+  static const fs::path battery_path("/sys/class/power_supply/battery");
 #endif
-
-  const std::string cap_path = battery_path / "capacity";
-  const std::string st_path = battery_path / "status";
-
-  BatteryInfo battery_info{};
-
-  // Sysfs capacity: single integer (0–100), newline-terminated
-  if (std::ifstream f(cap_path); f) {
-    if (std::string line; std::getline(f, line)) {
-      const int v = std::stoi(line);
-      battery_info.capacity = v > 100
-                                ? kBatteryHiddenSentinelHigh
-                                : v < 0 ? kBatteryHiddenSentinelLow : v;
-    }
-  }
-
-  // Sysfs status: "Charging", "Discharging", "Full", etc.
-  if (std::ifstream f(st_path); f) {
-    std::string line;
-    battery_info.charging = std::getline(f, line) && line == "Charging";
-  }
-
-  return battery_info;
+  return battery_path;
 }
-#endif
 
-static void MonitorBattery() {
-  for (;;) {
+static std::optional<bool> ReadBatteryCharging() {
+  std::ifstream status(BatterySysfsPath() / "status");
+  std::string line;
+  if (!std::getline(status, line) || line.empty()) return std::nullopt;
+  return line == "Charging";
+}
+
+static BatteryInfo ReadBatteryStatus() {
+  BatteryInfo info{false, 0};
+  std::ifstream capacity(BatterySysfsPath() / "capacity");
+  std::string line;
+  int value;
+  if (std::getline(capacity, line) && android::base::ParseInt(line, &value)) {
+    info.capacity = value > 100 ? 101 : value < 0 ? 0 : value;
+  }
+
+  info.charging = ReadBatteryCharging().value_or(false);
+  return info;
+}
+
+static std::optional<BatteryInfo> ParseBatteryUevent(std::string_view message,
+                                                   BatteryInfo current) {
+  bool power_supply = false;
+  bool battery = false;
+  bool has_online = false;
+  std::optional<int> capacity;
+  std::optional<bool> charging;
+  twrp::ForEachUeventField(message, [&](std::string_view key, std::string_view value) {
+    if (key == "SUBSYSTEM" && value == "power_supply") {
+      power_supply = true;
+    } else if (key == "POWER_SUPPLY_TYPE" && value == "Battery") {
+      battery = true;
+    } else if (key == "POWER_SUPPLY_ONLINE" && (value == "0" || value == "1")) {
+      has_online = true;
+    } else if (key == "POWER_SUPPLY_CAPACITY") {
+      int percent;
+      if (android::base::ParseInt(std::string(value), &percent, 0, 100)) {
+        capacity = percent;
+      }
+    } else if (key == "POWER_SUPPLY_STATUS" && !value.empty()) {
+      charging = value == "Charging";
+    }
+  });
+  if (!power_supply) return std::nullopt;
+  if (!battery) {
+    if (!has_online) return std::nullopt;
+    // A charger can report an online change before the battery sends its own uevent.
+    if (const auto status = ReadBatteryCharging()) {
+      return BatteryInfo{*status, current.capacity};
+    }
+    return std::nullopt;
+  }
+  if (!capacity || !charging) {
+    const auto snapshot = ReadBatteryStatus();
+    return BatteryInfo{charging.value_or(snapshot.charging), capacity.value_or(snapshot.capacity)};
+  }
+  return BatteryInfo{*charging, *capacity};
+}
+
+static void MonitorBattery(int uevent_fd, int stop_fd) {
+  std::optional<BatteryInfo> last_info;
+  const auto publish = [&last_info](BatteryInfo info) {
+    const auto [charging, capacity] = info;
+    if (!last_info || charging != last_info->charging || capacity != last_info->capacity) {
+      last_info = info;
+      gui2_notify_battery_changed(capacity, charging);
+    }
+  };
+
+  // Subscribe before taking the initial snapshot so changes during startup are queued.
 #ifdef TW_USE_LEGACY_BATTERY_SERVICES
-    const auto [charging, capacity] = ReadLegacyBattery();
+  publish(ReadBatteryStatus());
 #else
-    const auto [charging, capacity] = GetBatteryInfo();
+  publish(GetBatteryInfo());
 #endif
-    DataManager::SetValue("tw_battery", std::format("{}%{}", capacity, charging ? "+" : ""));
-    std::this_thread::sleep_for(kBatteryPollInterval);
+  if (uevent_fd < 0 || stop_fd < 0) {
+    return;
+  }
+
+  pollfd fds[] = {{stop_fd, POLLIN, 0}, {uevent_fd, POLLIN, 0}};
+  char message[8192];
+  while (TEMP_FAILURE_RETRY(poll(fds, 2, -1)) > 0 && !fds[0].revents) {
+    if (!(fds[1].revents & (POLLIN | POLLERR))) {
+      break;
+    }
+    const ssize_t length = uevent_kernel_multicast_recv(uevent_fd, message, sizeof(message));
+    if ((length < 0 && errno == ENOBUFS) || length == static_cast<ssize_t>(sizeof(message))) {
+      // Refresh if an event was lost or truncated.
+      publish(ReadBatteryStatus());
+    } else if (length > 0) {
+      if (const auto battery = ParseBatteryUevent(std::string_view(message, length), *last_info)) {
+        publish(*battery);
+      }
+    }
   }
 }
 
@@ -665,9 +722,22 @@ int main(int argc, char* argv[]) {
 	gui2_context_value.background = &background_backend;
 	gui2_context_value.startup = &startup_backend;
 	gui2_context_value.fastboot_mode = fastboot;
-	// Started ahead of the GUI, as upstream does.
-	startBatteryMonitor();
+	android::base::unique_fd battery_events(uevent_open_socket(64 * 1024, true));
+	if (battery_events < 0) {
+		LOGERR("Unable to open battery uevent socket: %s\n", strerror(errno));
+	}
+	android::base::unique_fd battery_stop(eventfd(0, EFD_CLOEXEC));
+	if (battery_stop < 0) {
+		LOGERR("Unable to create battery monitor stop event: %s\n", strerror(errno));
+	}
+	std::thread battery_monitor(MonitorBattery, battery_events.get(), battery_stop.get());
 	const int gui2_result = gui2_start(&gui2_context_value);
+	if (battery_stop >= 0) {
+		TEMP_FAILURE_RETRY(eventfd_write(battery_stop.get(), 1));
+	}
+	battery_monitor.join();
+	battery_events.reset();
+	battery_stop.reset();
 	backlight.stop();
 	if (gui2_result != 0) {
 		LOGERR("GUI2 exited with error %d.\n", gui2_result);

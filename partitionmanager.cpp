@@ -22,11 +22,9 @@
 #include <pwd.h>
 #include <unistd.h>
 #include <linux/fs.h>
-#include <linux/netlink.h>
 #include <linux/types.h>
 #include <sys/mount.h>
 #include <sys/poll.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -46,6 +44,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include <fs_mgr.h>
@@ -53,6 +52,7 @@
 #include <android-base/properties.h>
 #include <android-base/strings.h>
 #include <android-base/unique_fd.h>
+#include <cutils/uevent.h>
 #include <fstab/fstab.h>
 #include <libavb_user/libavb_user.h>
 #include <liblp/builder.h>
@@ -70,6 +70,7 @@
 #include "twrp_apex.hpp"
 #include "twrp_digest_driver.hpp"
 #include "twrp_functions.hpp"
+#include "twrp_uevent.h"
 #include "twrp_operation_executor.h"
 #include "unit_conversion.hpp"
 #include "variables.h"
@@ -3186,57 +3187,32 @@ void TWPartitionManager::SetupUevent() {
     return;
   }
 
-  // Open hotplug event netlink socket
-  sockaddr_nl nls = {
-    .nl_family = AF_NETLINK,
-    .nl_pid = static_cast<__u32>(getpid()),
-    .nl_groups = -1u
-  };
-  uevent_pfd.events = POLLIN;
-  uevent_pfd.fd = socket(PF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT);
-  if (uevent_pfd.fd == -1) {
-    LOGERR("uevent not root\n");
+  android::base::unique_fd socket(uevent_open_socket(128 * 1024, true));
+  if (socket < 0 || fcntl(socket, F_SETFL, O_NONBLOCK) < 0) {
+    LOGERR("Unable to open nonblocking block uevent socket: %s\n", strerror(errno));
     return;
   }
 
-  // Listen to netlink socket
-  if (::bind(uevent_pfd.fd, reinterpret_cast<sockaddr*>(&nls), sizeof(sockaddr_nl)) < 0) {
-    LOGERR("Bind failed\n");
-    return;
-  }
+  uevent_pfd = {socket.release(), POLLIN, 0};
   Coldboot();
 }
 
-UeventBlockData TWPartitionManager::GetEventBlockValues(char* buf, const int len) {
-  UeventBlockData ret;
-  ret.subsystem = "";
-  const char* ptr = buf;
-  const char* end = buf + len;
-
-  buf[len - 1] = '\0';
-  while (ptr < end) {
-    // The buffer is a netlink uevent: NUL-separated "KEY=VALUE" records, not one string.
-    // `field` is the current record (string_view stops at its terminating NUL, exactly
-    // bounding what strncmp over the same record would compare).
-    if (std::string_view field(ptr); field.starts_with("ACTION=")) {
-      ptr += strlen("ACTION=");
-      ret.action = ptr;
-    } else if (field.starts_with("SUBSYSTEM=")) {
-      ptr += strlen("SUBSYSTEM=");
-      ret.subsystem = ptr;
-    } else if (field.starts_with("DEVTYPE=")) {
-      ptr += strlen("DEVTYPE=");
-      ret.type = ptr;
-    } else if (field.starts_with("DEVPATH=")) {
-      ptr += strlen("DEVPATH=");
-      ret.sysfs_path += ptr;
-    } else if (field.starts_with("DEVNAME=")) {
-      ptr += strlen("DEVNAME=");
-      ret.block_device += ptr;
+static UeventBlockData GetEventBlockValues(std::string_view message) {
+  UeventBlockData data;
+  twrp::ForEachUeventField(message, [&](std::string_view key, std::string_view value) {
+    if (key == "ACTION") {
+      data.action = value;
+    } else if (key == "SUBSYSTEM") {
+      data.subsystem = value;
+    } else if (key == "DEVTYPE") {
+      data.type = value;
+    } else if (key == "DEVPATH") {
+      data.sysfs_path += value;
+    } else if (key == "DEVNAME") {
+      data.block_device += value;
     }
-    ptr += strlen(ptr) + 1;
-  }
-  return ret;
+  });
+  return data;
 }
 
 void TWPartitionManager::ProcessPendingUeventDevices() {
@@ -3343,12 +3319,13 @@ void TWPartitionManager::ReadUevent(bool force_resync) {
   bool block_event = false;
   for (int count = 0; count < 64; ++count) {
     char buf[4096];
-    const auto len = recv(uevent_pfd.fd, buf, sizeof(buf), MSG_DONTWAIT | MSG_TRUNC);
+    const auto len = uevent_kernel_multicast_recv(uevent_pfd.fd, buf, sizeof(buf));
     if (len < 0) {
       if (errno == ENOBUFS) {
         uevent_overrun_ = true;
         continue;
       }
+      if (errno == EIO) continue;  // libcutils rejected a non-kernel message.
       drained = errno == EAGAIN || errno == EWOULDBLOCK;
       if (!drained && errno != EINTR) LOGINFO("recv error on uevent: %s\n", strerror(errno));
       break;
@@ -3358,7 +3335,7 @@ void TWPartitionManager::ReadUevent(bool force_resync) {
       uevent_overrun_ = true;
       continue;
     }
-    const UeventBlockData data = GetEventBlockValues(buf, static_cast<int>(len));
+    const UeventBlockData data = GetEventBlockValues(std::string_view(buf, len));
     if (data.subsystem == "block" && (data.type == "disk" || data.type == "partition")) {
       HandleUevent(data);
       block_event = true;

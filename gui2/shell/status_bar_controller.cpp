@@ -17,8 +17,17 @@ bool status_bar_controller::start(gui2_backend::settings_store* settings,
 
 void status_bar_controller::refresh() {
   if (provider_ == nullptr) return;
-  gui2_shell::update_status_bar(view_, metrics_, provider_->snapshot());
+  update_status_bar(view_, metrics_, provider_->snapshot(battery_.load()));
   if (recording_refresh_ != nullptr) recording_refresh_();
+}
+
+void status_bar_controller::set_battery_status(gui2_backend::battery_status battery) {
+  battery_.store(battery);
+  refresh_requested_.store(true);
+}
+
+void status_bar_controller::refresh_if_requested() {
+  if (refresh_requested_.load() && refresh_requested_.exchange(false)) refresh();
 }
 
 void status_bar_controller::timer_callback(lv_timer_t* timer) {
