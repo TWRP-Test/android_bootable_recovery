@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "components/choice_card.h"
 #include "components/section_label.h"
 #include "components/setting_card.h"
 #include "core/ui_helpers.h"
@@ -42,7 +43,17 @@ file_input_page_view build_file_input_page(const file_input_page_options& option
   lv_obj_set_flex_align(view.body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   gui2_core::disable_scrolling(view.body);
 
-  view.input = lv_textarea_create(view.body);
+  lv_obj_t* row = view.body;
+  if (options.submit_title != nullptr) {
+    row = lv_obj_create(view.body);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), input_height);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, metrics.card_gap + gui2_core::ui_px(4), LV_PART_MAIN);
+    gui2_core::disable_scrolling(row);
+  }
+  view.input = lv_textarea_create(row);
   lv_textarea_set_one_line(view.input, true);
   lv_textarea_set_placeholder_text(view.input,
                                    options.hint == nullptr ? "" : options.hint);
@@ -57,6 +68,34 @@ file_input_page_view build_file_input_page(const file_input_page_options& option
   lv_obj_set_style_pad_left(view.input, gui2_core::card_inner_padding(), LV_PART_MAIN);
   lv_obj_set_style_pad_top(view.input, input_pad, LV_PART_MAIN);
   lv_obj_set_scrollbar_mode(view.input, LV_SCROLLBAR_MODE_OFF);
+
+  if (row != view.body) {
+    lv_obj_set_width(view.input, 1);
+    lv_obj_set_flex_grow(view.input, 1);
+    lv_obj_set_style_radius(view.input, input_height / 4, LV_PART_MAIN);
+    lv_point_t text_size;
+    lv_text_get_size(&text_size, options.submit_title, metrics.status_font, 0, 0,
+                     LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const int width = std::min(metrics.content_width * 3 / 5,
+                               text_size.x + input_height * 2 / 3);
+    view.submit = gui2_components::create_choice_card(row, metrics, options.submit_title,
+        width, input_height, options.submit_callback, nullptr, options.press_guard_callback);
+    lv_obj_set_style_radius(view.submit, input_height / 4, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(view.submit, metrics.accent, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(view.submit, gui2_core::tinted(metrics.accent, 24), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(view.submit, metrics.card_color, LV_STATE_DISABLED);
+    auto* title = lv_obj_get_child(view.submit, 0);
+    lv_obj_set_style_text_font(title, metrics.status_font, LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, metrics.on_accent, LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, metrics.secondary_text, LV_STATE_DISABLED);
+    lv_obj_add_flag(view.submit, LV_OBJ_FLAG_STATE_TRICKLE);
+    lv_obj_set_width(title, std::max(1, width - gui2_core::ui_px(12)));
+    view.error = gui2_components::create_section_label(view.body, metrics, "");
+    lv_obj_set_style_text_color(view.error, metrics.danger, LV_PART_MAIN);
+    lv_obj_set_style_text_align(view.error, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+    lv_obj_add_flag(view.error, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_pad_row(view.body, metrics.cards_top_gap / 2, LV_PART_MAIN);
+  }
 
   if (options.error_text != nullptr || options.note_text != nullptr ||
       options.action_title != nullptr)
@@ -93,6 +132,31 @@ file_input_page_view build_file_input_page(const file_input_page_options& option
     }
   }
   return view;
+}
+
+void fit_file_input_page(lv_obj_t* heading, lv_obj_t* content, const file_input_page_view& view,
+                         const gui2_core::ui_metrics& metrics) {
+  if (view.keyboard == nullptr) return;
+  lv_obj_update_layout(content);
+  lv_area_t row;
+  lv_obj_get_coords(view.input, &row);
+  const int keyboard_y = metrics.height - file_input_bottom_reserved(metrics, false);
+  const int error_room = metrics.status_font->line_height * 2 + metrics.cards_top_gap / 2;
+  const int lift = std::clamp(row.y2 + error_room - keyboard_y, 0, lv_obj_get_y(heading));
+  if (lift == 0) return;
+  lv_obj_set_y(heading, lv_obj_get_y(heading) - lift);
+  lv_obj_set_y(content, lv_obj_get_y(content) - lift);
+  lv_obj_set_height(content, lv_obj_get_height(content) + lift);
+}
+
+void reveal_file_input_error(lv_obj_t* content, lv_obj_t* error, lv_obj_t* keyboard, int gap) {
+  if (keyboard == nullptr || lv_obj_is_hidden(keyboard)) return;
+  lv_obj_update_layout(content);
+  lv_area_t message, keys;
+  lv_obj_get_coords(error, &message);
+  lv_obj_get_coords(keyboard, &keys);
+  const int overlap = message.y2 + gap - keys.y1;
+  if (overlap > 0) lv_obj_scroll_by(content, 0, -overlap, LV_ANIM_OFF);
 }
 
 }  // namespace gui2_pages

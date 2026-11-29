@@ -14,6 +14,9 @@ struct file_actions_page_options {
   lv_obj_t* content = nullptr;
   const gui2_core::ui_metrics* metrics = nullptr;
   const gui2_i18n::language_pack* strings = nullptr;
+  const char* name = nullptr;
+  const char* detail = nullptr;
+  lv_event_cb_t flash_callback = nullptr;
   bool is_folder = false;
   // tw_include_nano: files get "Edit with nano".
   bool can_edit = false;

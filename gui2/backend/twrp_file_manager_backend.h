@@ -10,6 +10,7 @@ namespace gui2_backend {
 
 class twrp_file_manager_backend final : public file_manager_backend {
  public:
+  ~twrp_file_manager_backend() override { stop(); }
   file_listing list(const std::string& folder, const file_filter& filter) override;
 };
 

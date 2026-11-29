@@ -18,9 +18,7 @@
 namespace gui2_backend {
 
 // GUIFileSelector::fileSort, over mSortOrder = tw_gui_sort_order.
-static int mSortOrder = 0;
-
-static bool fileSort(const file_entry& d1, const file_entry& d2) {
+static bool fileSort(const file_entry& d1, const file_entry& d2, int mSortOrder) {
   switch (mSortOrder) {
     case 3:  // by size largest first
       if (d1.size == d2.size || d1.directory)  // some directories report a different size than others - but this is not the size of the files inside the directory, so we just sort by name on directories
@@ -49,7 +47,7 @@ file_listing twrp_file_list(const std::string& folder, const file_filter& filter
   file_listing result;
   DIR* d;
   struct dirent* de;
-  struct stat st;
+  struct stat st{};
 
   // A list that owns its folder would otherwise walk up to the parent and
   // leave the path variable pointing somewhere nobody asked for. Only make
@@ -77,7 +75,7 @@ file_listing twrp_file_list(const std::string& folder, const file_filter& filter
     unsigned char fileType = de->d_type;
 
     std::string path = folder + "/" + data.name;
-    stat(path.c_str(), &st);
+    if (stat(path.c_str(), &st) != 0) continue;
     char mode[8];
     snprintf(mode, sizeof(mode), "%04o", st.st_mode & 07777);
     data.mode = mode;
@@ -85,7 +83,7 @@ file_listing twrp_file_list(const std::string& folder, const file_filter& filter
     data.modified = static_cast<int64_t>(st.st_mtime);
 
     if (fileType == DT_UNKNOWN) {
-      fileType = TWFunc::GetDTypeFromStat(path);
+      fileType = S_ISDIR(st.st_mode) ? DT_DIR : S_ISREG(st.st_mode) ? DT_REG : DT_UNKNOWN;
     }
     if (fileType == DT_DIR) {
       data.directory = true;
@@ -117,9 +115,11 @@ file_listing twrp_file_list(const std::string& folder, const file_filter& filter
   }
   closedir(d);
 
-  DataManager::GetValue(TW_GUI_SORT_ORDER, mSortOrder);
-  std::sort(result.folders.begin(), result.folders.end(), fileSort);
-  std::sort(result.files.begin(), result.files.end(), fileSort);
+  int order = 0;
+  DataManager::GetValue(TW_GUI_SORT_ORDER, order);
+  const auto compare = [order](const file_entry& a, const file_entry& b) { return fileSort(a, b, order); };
+  std::sort(result.folders.begin(), result.folders.end(), compare);
+  std::sort(result.files.begin(), result.files.end(), compare);
   return result;
 }
 

@@ -39,8 +39,9 @@ struct file_manager_page_options {
   // long press fired, and a hold as LV_EVENT_LONG_PRESSED.
   lv_event_cb_t entry_long_press_callback = nullptr;
 
-  // File sizes on the right of each row, and what an empty list says.
+  // File sizes on the right and an optional override for the empty-folder hint.
   bool show_sizes = false;
+  bool* hold_tip_dismissed = nullptr;
   const char* empty_text = nullptr;
 
   lv_event_cb_t press_guard_callback = nullptr;
@@ -51,6 +52,32 @@ struct file_manager_page_view {
   lv_obj_t* crumbs = nullptr;
   lv_obj_t* list = nullptr;
 };
+
+int file_manager_row_height();
+int add_file_manager_create(lv_obj_t** control, lv_obj_t* heading, lv_obj_t* page,
+                            const gui2_core::ui_metrics& metrics, const char* text,
+                            int top, lv_event_cb_t callback, lv_event_cb_t guard);
+
+struct file_clipboard_options {
+  lv_obj_t* parent = nullptr;
+  const gui2_core::ui_metrics* metrics = nullptr;
+  const gui2_i18n::language_pack* strings = nullptr;
+  const char* title = nullptr;
+  const char* source = nullptr;
+  lv_event_cb_t cancel_callback = nullptr;
+  lv_event_cb_t paste_callback = nullptr;
+  lv_event_cb_t guard = nullptr;
+};
+
+lv_obj_t* build_file_clipboard(const file_clipboard_options& options);
+std::string file_size_text(uint64_t bytes);
+
+lv_obj_t* create_file_list(lv_obj_t* parent, const gui2_core::ui_metrics& metrics);
+void add_file_list_hint(lv_obj_t* list, const gui2_core::ui_metrics& metrics, const char* text);
+lv_obj_t* add_file_list_row(lv_obj_t* list, const gui2_core::ui_metrics& metrics, const char* text,
+                           const lv_image_dsc_t* glyph_asset, lv_color_t tint,
+                           lv_event_cb_t callback, const void* target, lv_event_cb_t press_guard,
+                           lv_event_cb_t long_press = nullptr, const char* detail = nullptr);
 
 file_manager_page_view build_file_manager_page(const file_manager_page_options& options);
 

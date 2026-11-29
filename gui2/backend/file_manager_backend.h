@@ -15,6 +15,8 @@ struct file_entry {
   std::string mode;
   // Seconds since the epoch, for sorting by date.
   int64_t modified = 0;
+  // Optional label; name remains the real directory entry used for all I/O.
+  std::string display_name;
 };
 
 // A legacy <fileselector>'s <filter>: which files it lists besides folders.
@@ -33,11 +35,16 @@ struct file_listing {
   bool opened = true;
 };
 
+enum class create_folder_result { success, invalid_name, exists, failed };
+
 class file_manager_backend {
  public:
   virtual ~file_manager_backend() = default;
 
   virtual file_listing list(const std::string& folder, const file_filter& filter) = 0;
+  virtual create_folder_result create_folder(const std::string&, const std::string&) {
+    return create_folder_result::failed;
+  }
 };
 
 }  // namespace gui2_backend

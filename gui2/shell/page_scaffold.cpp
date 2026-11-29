@@ -24,7 +24,9 @@ page_scaffold_result build_page_scaffold(lv_obj_t* page_layer, const gui2_core::
 
   result.heading = lv_obj_create(page_layer);
   lv_obj_set_pos(result.heading, metrics.content_left, metrics.heading_top);
-  lv_obj_set_size(result.heading, metrics.content_width, metrics.heading_height);
+  const int heading_height = summary != nullptr ? metrics.heading_height :
+      metrics.brand_font->line_height + gui2_core::ui_px(14);
+  lv_obj_set_size(result.heading, metrics.content_width, heading_height);
   gui2_core::set_surface_style(result.heading, metrics.background, LV_OPA_TRANSP);
   const int heading_pad_left = gui2_core::ui_px(10);
   lv_obj_set_style_pad_all(result.heading, 0, LV_PART_MAIN);
@@ -37,13 +39,15 @@ page_scaffold_result build_page_scaffold(lv_obj_t* page_layer, const gui2_core::
   lv_obj_set_style_text_color(title_label, metrics.primary_text, LV_PART_MAIN);
   lv_obj_set_style_text_font(title_label, metrics.brand_font, LV_PART_MAIN);
 
-  result.summary = lv_label_create(result.heading);
-  lv_label_set_text(result.summary, summary);
-  lv_obj_align(result.summary, LV_ALIGN_BOTTOM_LEFT, 0, -gui2_core::ui_px(6));
-  lv_obj_set_style_text_color(result.summary, metrics.secondary_text, LV_PART_MAIN);
-  lv_obj_set_style_text_font(result.summary, metrics.status_font, LV_PART_MAIN);
+  if (summary != nullptr) {
+    result.summary = lv_label_create(result.heading);
+    lv_label_set_text(result.summary, summary);
+    lv_obj_align(result.summary, LV_ALIGN_BOTTOM_LEFT, 0, -gui2_core::ui_px(6));
+    lv_obj_set_style_text_color(result.summary, metrics.secondary_text, LV_PART_MAIN);
+    lv_obj_set_style_text_font(result.summary, metrics.status_font, LV_PART_MAIN);
+  }
 
-  const int scroll_top = metrics.heading_top + metrics.heading_height + metrics.cards_top_gap;
+  const int scroll_top = metrics.heading_top + heading_height + metrics.cards_top_gap;
   result.content = lv_obj_create(page_layer);
   lv_obj_set_pos(result.content, 0, scroll_top);
   // The reserve used to shorten the box, which cut the list off in a hard line

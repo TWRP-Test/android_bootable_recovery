@@ -213,6 +213,18 @@ struct language_pack {
   const char* install_queue_count;
   const char* install_add_zip;
   const char* install_clear_queue;
+  const char* fm_create_folder;
+  const char* fm_create_short;
+  const char* fm_create;
+  const char* fm_folder_name;
+  const char* fm_invalid_folder_name;
+  const char* fm_hold_tip;
+  const char* fm_open_with;
+  const char* fm_operations;
+  const char* fm_flash;
+  const char* fm_copy_pending;
+  const char* fm_move_pending;
+  const char* fm_paste_short;
   const char* fm_new_name;
   const char* fm_new_mode;
   const char* fm_choose_action;

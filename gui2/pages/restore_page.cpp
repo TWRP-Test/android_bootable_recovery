@@ -5,9 +5,10 @@
 #include "components/check_row.h"
 #include "components/flat_button.h"
 #include "components/section_label.h"
-#include "components/tip_card.h"
 #include "components/setting_card.h"
 #include "core/ui_helpers.h"
+#include "gui2_svg_assets.h"
+#include "pages/file_manager_page.h"
 #include "pages/wipe_page.h"
 
 namespace gui2_pages {
@@ -47,18 +48,16 @@ void build_restore_list_page(const restore_list_page_options& options) {
   lv_obj_t* body = create_column(options.content, metrics);
 
   if (options.backup_count == 0 || options.backups == nullptr) {
-    gui2_components::create_tip_card(body, metrics, strings.restore_none, metrics.accent,
-                                     metrics.accent_surface);
+    add_file_list_hint(create_file_list(body, metrics), metrics, strings.file_manager_empty);
   } else {
     gui2_components::create_section_label(body, metrics, strings.restore_choose);
+    lv_obj_t* list = create_file_list(body, metrics);
     for (size_t i = 0; i < options.backup_count; ++i) {
-      gui2_components::create_setting_card(
-          body, metrics, options.backups[i].name.c_str(), options.backups[i].detail.c_str(),
-          options.select_callback,
-          options.backup_indices == nullptr
-              ? nullptr
-              : static_cast<const void*>(&options.backup_indices[i]),
-          options.press_guard_callback);
+      const auto& backup = options.backups[i];
+      const int* index = options.backup_indices == nullptr ? nullptr : &options.backup_indices[i];
+      add_file_list_row(list, metrics, backup.name.c_str(), &kGui2IconFolder, metrics.accent,
+                        index == nullptr ? nullptr : options.select_callback, index,
+                        options.press_guard_callback, nullptr, backup.detail.c_str());
     }
   }
   if (options.select_storage_callback != nullptr)
