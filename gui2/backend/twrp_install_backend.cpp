@@ -94,7 +94,8 @@ void twrp_install_backend::join_finished_thread() {
 }
 
 bool twrp_install_backend::start_zip(const std::vector<std::string>& paths) {
-  if (running_.load() || paths.empty()) return false;
+  if (running_.load() || paths.empty() || std::any_of(paths.begin(), paths.end(), ftpfs::is_path))
+    return false;
   join_finished_thread();
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -222,7 +223,7 @@ std::string twrp_install_backend::image_target_for(const std::string& filename) 
 
 bool twrp_install_backend::start_image(const std::string& path, const std::string& mount_point,
                                       bool both_slots) {
-  if (running_.load() || path.empty()) return false;
+  if (running_.load() || path.empty() || ftpfs::is_path(path)) return false;
   join_finished_thread();
   {
     std::lock_guard<std::mutex> lock(mutex_);

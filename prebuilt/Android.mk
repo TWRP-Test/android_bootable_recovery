@@ -232,6 +232,27 @@ ifeq ($(call twrp_scalar,$(TW_INCLUDE_CRYPTO)), true)
          #RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libhidl-gen-hash.so
     endif
 endif
+ifeq ($(call twrp_scalar,$(TW_INCLUDE_FTPFS)),true)
+    ifneq ($(call twrp_scalar,$(TW_INCLUDE_WIFI)),true)
+        $(error TW_INCLUDE_FTPFS requires TW_INCLUDE_WIFI=true)
+    endif
+    ifneq ($(TARGET_ARCH),arm64)
+        $(error TW_INCLUDE_FTPFS supports only arm64)
+    endif
+    ifeq ($(wildcard $(LOCAL_PATH)/ftpfsd/arm64/ftpfsd),)
+        $(error TW_INCLUDE_FTPFS requires the reviewed artifact described in prebuilt/ftpfsd/README.md)
+    endif
+    include $(CLEAR_VARS)
+    LOCAL_MODULE := ftpfsd
+    LOCAL_MODULE_TAGS := optional
+    LOCAL_MODULE_CLASS := EXECUTABLES
+    LOCAL_MODULE_TARGET_ARCH := arm64
+    LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/bin
+    LOCAL_SRC_FILES := ftpfsd/arm64/ftpfsd
+    LOCAL_STRIP_MODULE := false
+    include $(BUILD_PREBUILT)
+endif
+
 ifeq ($(call twrp_scalar,$(TW_INCLUDE_WIFI)), true)
     RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/microhttpd
     RECOVERY_BINARY_SOURCE_FILES += $(LOCAL_PATH)/dhcpcd

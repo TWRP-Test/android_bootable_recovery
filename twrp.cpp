@@ -45,6 +45,7 @@
 #include "gui2/backend/twrp_sideload_backend.h"
 #include "gui2/backend/twrp_terminal_backend.h"
 #include "gui2/backend/twrp_tools_backend.h"
+#include "gui2/backend/twrp_network_storage_backend.h"
 #ifdef TW_INCLUDE_WIFI
 #include "gui2/backend/twrp_wifi_backend.h"
 #endif
@@ -693,6 +694,9 @@ int main(int argc, char* argv[]) {
 	gui2_backend::twrp_terminal_backend terminal_backend;
 #ifdef TW_INCLUDE_WIFI
 	gui2_backend::twrp_wifi_backend wifi_backend;
+	gui2_backend::twrp_network_storage_backend network_storage_backend(&wifi_backend);
+#else
+	gui2_backend::twrp_network_storage_backend network_storage_backend;
 #endif
 	gui2_backend::twrp_file_manager_backend file_manager_backend;
 	gui2_backend::twrp_install_backend install_backend;
@@ -715,6 +719,7 @@ int main(int argc, char* argv[]) {
 #ifdef TW_INCLUDE_WIFI
 	gui2_context_value.wifi = &wifi_backend;
 #endif
+	gui2_context_value.network_storage = &network_storage_backend;
 	gui2_context_value.file_manager = &file_manager_backend;
 	gui2_context_value.install = &install_backend;
 	gui2_context_value.sideload = &sideload_backend;

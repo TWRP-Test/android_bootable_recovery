@@ -15,6 +15,7 @@
 #include "backend/install_backend.h"
 #include "backend/terminal_backend.h"
 #include "backend/wifi_backend.h"
+#include "backend/network_storage_backend.h"
 #include "backend/screen_backend.h"
 #include "backend/settings_store.h"
 #include "backend/sideload_backend.h"
@@ -42,6 +43,7 @@ struct gui2_context {
   // Left null when Wi-Fi is not part of the build; every page that would
   // show it checks the pointer instead of a build flag.
   gui2_backend::wifi_backend* wifi = nullptr;
+  gui2_backend::network_storage_backend* network_storage = nullptr;
   gui2_backend::file_manager_backend* file_manager = nullptr;
   gui2_backend::install_backend* install = nullptr;
   gui2_backend::sideload_backend* sideload = nullptr;

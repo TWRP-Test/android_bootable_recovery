@@ -1322,6 +1322,7 @@ bool TWPartition::FindPartitionSize() {
 }
 
 bool TWPartition::IsMounted() const {
+  if (IsNetworkStorage()) return is_present_ && PartitionManager.NetworkStorage().ready();
   if (!can_be_mounted_) return false;
 
   // Check to see if the mount point directory exists
@@ -1344,6 +1345,7 @@ bool TWPartition::IsMounted() const {
 }
 
 bool TWPartition::IsFileSystemWritable() const {
+  if (IsNetworkStorage()) return false;
   if (!IsFileSystem(current_file_system_) || !IsMounted()) return false;
 
   // access(W_OK) honors the mount's read-only flag and the real uid/gid;
@@ -1385,6 +1387,7 @@ static std::string UnicodeMountOptions(const std::string& filesystem,
 static void InvalidateDataSizeScan();
 
 bool TWPartition::Mount(const bool display_error) {
+  if (IsNetworkStorage()) return IsMounted();
   twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   const bool was_mounted = IsMounted();
   if (!MountFilesystem(display_error)) return false;
@@ -1536,6 +1539,7 @@ static bool IsPathMounted(const std::string& path) {
 }
 
 bool TWPartition::Unmount(const bool display_error, const int flags) const {
+  if (IsNetworkStorage()) return !IsMounted();
   twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   if (!IsMounted()) return true;
 
@@ -1609,6 +1613,7 @@ bool TWPartition::Remount(const bool display_error) {
 }
 
 bool TWPartition::RemountRw(const bool display_error) {
+  if (IsNetworkStorage()) return false;
   // No need to remount if already mounted rw
   if (IsFileSystemWritable()) return true;
 
@@ -1627,6 +1632,7 @@ bool TWPartition::RemountRw(const bool display_error) {
 }
 
 bool TWPartition::BlkDiscard() const {
+  if (IsNetworkStorage()) return false;
   LOGINFO("Perform BLKDISCARD on block device %s\n", actual_block_device_.c_str());
   android::base::unique_fd fd(TEMP_FAILURE_RETRY(open(actual_block_device_.c_str(), O_WRONLY)));
   if (!fd.ok()) {
@@ -1649,6 +1655,7 @@ bool TWPartition::BlkDiscard() const {
 }
 
 bool TWPartition::Wipe(const std::string& new_file_system) {
+  if (IsNetworkStorage()) return false;
   bool wiped = false, update_crypt = false;
 
   if (!can_be_wiped_) {
@@ -1721,6 +1728,7 @@ bool TWPartition::Wipe() {
 }
 
 bool TWPartition::WipeAndSec() {
+  if (IsNetworkStorage()) return false;
   if (!has_android_secure_) return false;
 
   if (!Mount(true)) return false;
@@ -1731,6 +1739,7 @@ bool TWPartition::WipeAndSec() {
 }
 
 bool TWPartition::WipeDataCache() {
+  if (IsNetworkStorage()) return false;
   if (!Mount(true)) return false;
   gui2_console::info("wiping", mount_point_ + "/cache/");
   TWFunc::RemoveDir(mount_point_ + "/cache/", true);
@@ -1738,6 +1747,7 @@ bool TWPartition::WipeDataCache() {
 }
 
 bool TWPartition::CanRepair() const {
+  if (IsNetworkStorage()) return false;
   if (mount_read_only_) return false;
   if (current_file_system_ == "vfat" && TWFunc::IsPathExists("/system/bin/fsck.fat")) return true;
   if ((current_file_system_ == "ext2" || current_file_system_ == "ext3" || current_file_system_ ==
@@ -1756,6 +1766,7 @@ bool TWPartition::CanRepair() const {
 }
 
 bool TWPartition::Repair() {
+  if (IsNetworkStorage()) return false;
   // Each filesystem's repair follows the same shape — verify the fsck binary exists, unmount,
   // run it, report — differing only in binary name and flags. ntfs/tntfs picks between
   // ntfsfix and fsck.ntfs at runtime, then calls in with no flags.
@@ -1805,6 +1816,7 @@ bool TWPartition::Repair() {
 }
 
 bool TWPartition::CanResize() const {
+  if (IsNetworkStorage()) return false;
   if (mount_read_only_) return false;
   if ((current_file_system_ == "ext2" || current_file_system_ == "ext3" || current_file_system_ ==
        "ext4") &&
@@ -1814,6 +1826,7 @@ bool TWPartition::CanResize() const {
 }
 
 bool TWPartition::Resize() {
+  if (IsNetworkStorage()) return false;
   std::string command;
 
   if (current_file_system_ == "ext2" || current_file_system_ == "ext3" || current_file_system_ ==
@@ -1864,6 +1877,7 @@ bool TWPartition::Resize() {
 }
 
 bool TWPartition::Backup(PartitionSettings* part_settings, pid_t* tar_fork_pid) {
+  if (IsNetworkStorage()) return false;
   switch (backup_method_) {
     case BackupMethod::kFiles:
       return BackupTar(part_settings, tar_fork_pid);
@@ -1875,7 +1889,42 @@ bool TWPartition::Backup(PartitionSettings* part_settings, pid_t* tar_fork_pid) 
   }
 }
 
+// Keep this file-local preflight in sync with partitionmanager.cpp: the core
+// validates the full batch, while these checks also protect direct calls.
+static bool LocalRestoreInputs(const std::string& folder, const std::string& filename,
+                               const std::string& backup_name) {
+  const fs::path archive = fs::path(folder) / filename;
+  const fs::path info = fs::path(folder) / (backup_name + ".info");
+  if (ftpfs::is_network_source(archive.string()) || ftpfs::is_network_source(info.string()) ||
+      ftpfs::is_network_source(archive.parent_path().string()))
+    return false;
+
+  std::error_code ec;
+  fs::directory_iterator it(archive.parent_path(), ec);
+  if (ec) return false;
+  const std::string prefix = archive.filename().string();
+  for (const auto& entry : it) {
+    if (entry.path().filename().string().starts_with(prefix) &&
+        ftpfs::is_network_source(entry.path().string()))
+      return false;
+  }
+  return true;
+}
+
+static bool RejectRestoreSource() {
+  DataManager::SetValue("tw_restore_list", "");
+  DataManager::SetValue("tw_restore_selected", "");
+  DataManager::SetValue("tw_restore_encrypted", 0);
+  DataManager::SetValue(TW_RESTORE_FILE_DATE, "");
+  PartitionManager.InvalidatePartitionListSnapshot("restore");
+  LOGERR("FTP storage is a read-only browsing source; restore is disabled\n");
+  return false;
+}
+
 bool TWPartition::Restore(PartitionSettings* part_settings) {
+  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_))
+    return RejectRestoreSource();
+  if (IsNetworkStorage()) return false;
   TWFunc::GuiOperationText(TW_RESTORE_TEXT, display_name_, gui2_console::text("restoring_hdr"));
   LOGINFO("Restore filename is: %s/%s\n", part_settings->backup_folder.c_str(),
           backup_file_name_.c_str());
@@ -1924,6 +1973,7 @@ std::string TWPartition::BackupMethodByName() const {
 }
 
 bool TWPartition::WipeEncryption() {
+  if (IsNetworkStorage()) return false;
   const bool save_data_media = has_data_media_;
   bool ret = false;
 #ifdef TW_USE_DMCTL
@@ -2387,6 +2437,9 @@ bool TWPartition::BackupImage(PartitionSettings* part_settings) {
 }
 
 bool TWPartition::RawReadWrite(const PartitionSettings* part_settings) const {
+  if (part_settings->pm_method != PartitionManagerOp::kBackup &&
+      !LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_))
+    return RejectRestoreSource();
   uint64_t remain = backup_size_;
   uint64_t backed_up_size = 0;
   std::string srcfn, destfn;
@@ -2456,6 +2509,10 @@ bool TWPartition::RawReadWrite(const PartitionSettings* part_settings) const {
 }
 
 uint64_t TWPartition::GetRestoreSize(PartitionSettings* part_settings) {
+  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_)) {
+    RejectRestoreSource();
+    return 0;
+  }
   if (InfoManager restore_info(fs::path(part_settings->backup_folder) / std::format("{}.info", backup_name_));
     restore_info.LoadValues() == 0) {
     if (const std::optional<uint64_t> restore_size = restore_info["backup_size"]) {
@@ -2488,6 +2545,8 @@ uint64_t TWPartition::GetRestoreSize(PartitionSettings* part_settings) {
 }
 
 bool TWPartition::RestoreTar(PartitionSettings* part_settings) {
+  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_))
+    return RejectRestoreSource();
   bool ret = false;
   std::string restore_file_system = GetRestoreFileSystem(part_settings);
 
@@ -2509,7 +2568,7 @@ bool TWPartition::RestoreTar(PartitionSettings* part_settings) {
   // Remount as read/write as needed so we can restore the backup
   if (!RemountRw(true)) return false;
 
-  const std::string full_filename = part_settings->backup_folder + "/" + backup_file_name_;
+  const std::string full_filename = fs::path(part_settings->backup_folder) / backup_file_name_;
   twrpTar tar;
   tar.part_settings = part_settings;
   tar.setdir(backup_path_);
@@ -2544,6 +2603,8 @@ bool TWPartition::RestoreTar(PartitionSettings* part_settings) {
 }
 
 bool TWPartition::RestoreImage(PartitionSettings* part_settings) {
+  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_))
+    return RejectRestoreSource();
   const std::string restore_file_system = GetRestoreFileSystem(part_settings);
 
   TWFunc::GuiOperationText(TW_RESTORE_TEXT, backup_display_name_,
@@ -2714,6 +2775,7 @@ void TWPartition::ApplyAsyncDataSize() {
 
 bool TWPartition::UpdateSize(const bool display_error, const bool defer_folder_size,
                              const bool allow_mount) {
+  if (IsNetworkStorage()) return IsMounted();
   twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   bool ret = false, was_already_mounted = false, ro = false;
 
@@ -2964,6 +3026,7 @@ uint64_t TWPartition::GetMaxFileSize() const {
 }
 
 bool TWPartition::FlashImage(const PartitionSettings* part_settings) {
+  if (IsNetworkStorage()) return false;
   const std::filesystem::path full_filename = std::filesystem::path(part_settings->backup_folder) /
                                         backup_file_name_;
 
@@ -3050,10 +3113,12 @@ bool TWPartition::FlashSparseImage(const std::string& Filename) const {
 }
 
 void TWPartition::ChangeMountReadOnly(const bool new_value) {
+  if (IsNetworkStorage()) return;
   mount_read_only_ = new_value;
 }
 
 bool TWPartition::IsReadOnly() const {
+  if (IsNetworkStorage()) return true;
   return mount_read_only_;
 }
 

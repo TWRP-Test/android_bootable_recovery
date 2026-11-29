@@ -31,6 +31,7 @@
 #include <string_view>
 
 #include "exclude.hpp"
+#include "ftpfs/session.h"
 #include "progresstracking.hpp"
 
 #ifdef TW_INCLUDE_CRYPTO
@@ -321,6 +322,15 @@ public:
 
   // Return whether the partition is a slot partition or not
   [[nodiscard]] bool IsSlotSelect() const;
+
+  // FTP volumes have no block device, write capability, or measured capacity.
+  enum class StorageKind { local, network_read_only };
+  enum class CapacityState { measured, unknown };
+  StorageKind storage_kind_ = StorageKind::local;
+  CapacityState capacity_state_ = CapacityState::measured;
+  [[nodiscard]] bool IsNetworkStorage() const {
+    return storage_kind_ == StorageKind::network_read_only;
+  }
 
   // Current file system
   std::string current_file_system_;
@@ -896,6 +906,17 @@ public:
   // Close only after the hotplug worker stops.
   void CloseUevent();
 
+  // Session owns its worker/PID. GUI owner must StopNetworkStorage before exit.
+  ftpfs::session& NetworkStorage() {
+    return network_storage_;
+  }
+  const ftpfs::session& NetworkStorage() const {
+    return network_storage_;
+  }
+  void StopNetworkStorage() {
+    network_storage_.stop();
+  }
+
   // Adds a new partition to the partitions_ vector
   void AddPartition(TWPartition* part);
 
@@ -954,6 +975,9 @@ private:
   // member access relies on the TWPartition friendship
   static bool MatchesPath(const TWPartition* p, const std::string& path);
 
+  static void ClearRestoreSelection();
+  static std::string StorageFreeText(const TWPartition* part, bool mounted);
+
   // Sets up settings storage
   static void SetupSettingsStoragePartition(const TWPartition* part);
 
@@ -1005,6 +1029,10 @@ private:
   // Checks to see if all users are decrypted
   void CheckUsersDecryptionStatus() const;
 
+  void InitializeNetworkStorage();
+  bool PublishNetworkStorage(bool connected);
+  TWPartition* network_partition_ = nullptr;
+
   // Vector list of all partitions
   std::vector<TWPartition*> partitions_;
   // Published copies of the GUI lists. Built while the storage transaction is
@@ -1025,6 +1053,10 @@ private:
   std::vector<UsersStruct> users_list_;
   // Display value for super partitions
   std::vector<std::string> super_partition_list_;
+  // Last member: its worker stops before the container/snapshot members die.
+  ftpfs::session network_storage_{ [this](bool connected) {
+    return PublishNetworkStorage(connected);
+  } };
 };
 
 extern TWPartitionManager PartitionManager;

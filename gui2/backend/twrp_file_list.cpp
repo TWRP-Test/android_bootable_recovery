@@ -42,12 +42,17 @@ static bool fileSort(const file_entry& d1, const file_entry& d2, int mSortOrder)
   return 0;
 }
 
-file_listing twrp_file_list(const std::string& folder, const file_filter& filter,
-                            bool mPathCreate) {
+file_listing twrp_file_list(const std::string& folder, const file_filter& filter, bool mPathCreate,
+                            const std::function<bool()>& cancelled) {
   file_listing result;
   DIR* d;
   struct dirent* de;
   struct stat st{};
+  // Only the leased file-manager worker supplies cancellation for FTP I/O.
+  if (ftpfs::is_path(folder) && (!cancelled || !PartitionManager.MountByPath(folder, false))) {
+    result.opened = false;
+    return result;
+  }
 
   // A list that owns its folder would otherwise walk up to the parent and
   // leave the path variable pointing somewhere nobody asked for. Only make
@@ -65,7 +70,7 @@ file_listing twrp_file_list(const std::string& folder, const file_filter& filter
 
   const std::string mExtn = filter.extn;
   const std::string mPrfx = filter.prfx;
-  while ((de = readdir(d)) != NULL) {
+  while ((!cancelled || !cancelled()) && (de = readdir(d)) != NULL) {
     file_entry data;
     bool match = false;
 

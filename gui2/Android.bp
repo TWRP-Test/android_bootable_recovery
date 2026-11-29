@@ -101,6 +101,7 @@ cc_library_shared {
         "pages/file_manager_page.cpp",
         "pages/terminal_page.cpp",
         "pages/wifi_page.cpp",
+        "pages/network_storage_page.cpp",
         "pages/system_read_only_page.cpp",
         "pages/sideload_page.cpp",
         "pages/fastbootd_page.cpp",

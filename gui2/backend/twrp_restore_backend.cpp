@@ -73,7 +73,7 @@ void twrp_restore_backend::join_finished_thread() {
 std::vector<restore_backup> twrp_restore_backend::backups() {
   std::string folder;
   DataManager::GetValue(TW_BACKUPS_FOLDER_VAR, folder);
-  if (folder.empty()) return {};
+  if (folder.empty() || ftpfs::is_path(folder)) return {};
 
   const file_listing listing = twrp_file_list(folder, {}, true);
   std::vector<restore_backup> result;
@@ -90,7 +90,7 @@ std::vector<restore_backup> twrp_restore_backend::backups() {
 
 // Keep the selected directory in the backend.
 bool twrp_restore_backend::open(const std::string& path) {
-  if (running_.load() || path.empty()) return false;
+  if (running_.load() || path.empty() || ftpfs::is_path(path)) return false;
 
   twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   PartitionManager.InvalidatePartitionListSnapshot("restore");

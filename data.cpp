@@ -168,6 +168,13 @@ int DataManager::GetValue(const std::string& key, std::string& value) {
   }
 
   pthread_mutex_lock(&values_lock_);
+  if (local_key == "tw_storage_path") {
+    const std::optional<std::string> temporary_storage = data_["tw_ftp_session_storage"];
+    if (temporary_storage && !temporary_storage->empty()) {
+      value = *temporary_storage;
+      goto exit;
+    }
+  }
   if (const std::optional<std::string> const_value = consts_[local_key]) {
     value = *const_value;
     goto exit;
@@ -259,6 +266,14 @@ int DataManager::SetValue(const std::string& key, const std::string& value,
     return -1;
   }
 
+  if (key == "tw_storage_path") {
+    data_["tw_ftp_session_storage"] = ftpfs::is_path(value) ? value : "";
+    if (ftpfs::is_path(value)) {
+      pthread_mutex_unlock(&values_lock_);
+      SetBackupFolder();
+      return 0;
+    }
+  }
   if (persist) {
     persist_[key] = value;
   } else {
@@ -356,6 +371,12 @@ void DataManager::SetBackupFolder() {
   if (android::base::GetBoolProperty("ro.twrp.fastbootd", false)) return;
 
   const auto storage = GetCurrentStoragePath();
+  if (ftpfs::is_path(storage)) {
+    SetValue(TW_BACKUPS_FOLDER_VAR, "");
+    SetValue("tw_storage_display_name", "FTP / FTPS");
+    SetValue("tw_storage_free_size", gui_lookup("ftp_read_only", "Read-only"));
+    return;
+  }
   const TWPartition* partition = PartitionManager.FindPartitionByPath(storage);
   auto backup_path = fs::path(storage) / fs::path(TWFunc::CheckForTwrpFolder()).relative_path() /
                      "BACKUPS";

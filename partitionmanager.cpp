@@ -600,6 +600,7 @@ bool TWPartitionManager::SetupFstabPartitions(const bool display_error) {
   DataManager::SetValue("tw_active_slot", GetActiveSlotDisplay());
 #endif
   SetupUevent();
+  InitializeNetworkStorage();
   return true;
 }
 
@@ -610,7 +611,7 @@ int TWPartitionManager::WriteFstab() const {
     return false;
   }
   for (const TWPartition* partition : partitions_) {
-    if (partition->can_be_mounted_) {
+    if (partition->can_be_mounted_ && !partition->IsNetworkStorage()) {
       fp << partition->actual_block_device_ << ' ' << partition->mount_point_ << ' '
           << partition->current_file_system_ << (partition->mount_read_only_ ? " ro " : " rw ")
           << "0 0\n";
@@ -816,6 +817,10 @@ void TWPartitionManager::OutputPartition(const TWPartition* part) {
 }
 
 int TWPartitionManager::MountByPath(const std::string& Path, const bool display_error) const {
+  if (ftpfs::is_path(Path)) {
+    twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
+    return network_partition_ && network_partition_->Mount(false);
+  }
   twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   int ret = false;
   bool found = false;
@@ -843,6 +848,7 @@ int TWPartitionManager::MountByPath(const std::string& Path, const bool display_
 
 bool TWPartitionManager::UnmountByPath(const std::string& path, const bool display_error,
                                        const int flags) const {
+  if (ftpfs::is_path(path)) return !network_storage_.ready();
   twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   int ret = false;
   bool found = false;
@@ -874,13 +880,19 @@ int TWPartitionManager::IsMountedByPath(const std::string& Path) const {
   return false;
 }
 
+std::string TWPartitionManager::StorageFreeText(const TWPartition* part, bool mounted) {
+  if (part->capacity_state_ == TWPartition::CapacityState::unknown)
+    return gui_lookup("ftp_read_only", "Read-only; capacity unknown");
+  return UnitConversion::FormatBytes(mounted ? part->free_ : 0);
+}
+
 int TWPartitionManager::MountCurrentStorage(const bool display_error) const {
+  twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   if (const std::string current_storage_path = DataManager::GetCurrentStoragePath();
     MountByPath(current_storage_path, display_error)) {
     if (const TWPartition* free_storage =
         FindPartitionByPath(current_storage_path))
-      DataManager::SetValue(
-          TW_STORAGE_FREE_SIZE, UnitConversion::FormatBytes(free_storage->free_));
+      DataManager::SetValue(TW_STORAGE_FREE_SIZE, StorageFreeText(free_storage, true));
     return true;
   }
   return false;
@@ -891,6 +903,7 @@ int TWPartitionManager::MountSettingsStorage(const bool display_error) const {
 }
 
 TWPartition* TWPartitionManager::FindPartitionByPath(const std::string& Path) const {
+  if (ftpfs::is_path(Path)) return network_partition_;
   // Serialize traversal with hotplug changes; callers must protect pointer use too.
   twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   std::string local_path = TWFunc::GetRootPath(Path);
@@ -1063,6 +1076,12 @@ int TWPartitionManager::CancelBackup() {
 }
 
 bool TWPartitionManager::RunBackup() {
+  // Enforce at the core boundary, including ORS/CLI and stale global settings.
+  if (ftpfs::is_path(DataManager::GetCurrentStoragePath()) ||
+      ftpfs::is_path(DataManager::GetStrValue(TW_BACKUPS_FOLDER_VAR))) {
+    gui2_console::log_error("ftp_read_only");
+    return false;
+  }
   PartitionSettings part_settings;
   std::string backup_name, backup_list;
   TWPartition* storage = nullptr;
@@ -1267,7 +1286,49 @@ bool TWPartitionManager::RunBackup() {
   return true;
 }
 
+// Check paths without following a local alias into FTP. Prefix enumeration also
+// covers tar's threaded split names (whose counters can exceed three digits),
+// their digest sidecars and the size cache written as <archive>000.info.
+static bool LocalRestoreInputs(const std::string& folder, const std::string& filename,
+                               const std::string& backup_name) {
+  const fs::path archive = fs::path(folder) / filename;
+  const fs::path info = fs::path(folder) / (backup_name + ".info");
+  if (ftpfs::is_network_source(archive.string()) || ftpfs::is_network_source(info.string()) ||
+      ftpfs::is_network_source(archive.parent_path().string()))
+    return false;
+
+  std::error_code ec;
+  fs::directory_iterator it(archive.parent_path(), ec);
+  if (ec) return false;
+  const std::string prefix = archive.filename().string();
+  for (const auto& entry : it) {
+    if (entry.path().filename().string().starts_with(prefix) &&
+        ftpfs::is_network_source(entry.path().string()))
+      return false;
+  }
+  return true;
+}
+
 bool TWPartitionManager::RestorePartition(PartitionSettings* part_settings) const {
+  // A direct call must validate the whole operation before restoring its parent.
+  TWPartition* parent = part_settings->part;
+  if (!LocalRestoreInputs(part_settings->backup_folder, parent->backup_file_name_,
+                          parent->backup_name_)) {
+    ClearRestoreSelection();
+    return false;
+  }
+  if (parent->has_sub_partition_) {
+    for (const TWPartition* subpart : partitions_) {
+      if (subpart->is_sub_partition_ && subpart->sub_partition_of_ == parent->mount_point_ &&
+          !LocalRestoreInputs(
+              part_settings->backup_folder,
+              std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_),
+              subpart->backup_name_)) {
+        ClearRestoreSelection();
+        return false;
+      }
+    }
+  }
   time_t Start, Stop;
 
   TWFunc::SetPerformanceMode(true);
@@ -1302,7 +1363,47 @@ bool TWPartitionManager::RestorePartition(PartitionSettings* part_settings) cons
   return true;
 }
 
+void TWPartitionManager::ClearRestoreSelection() {
+  DataManager::SetValue("tw_restore_list", "");
+  DataManager::SetValue("tw_restore_selected", "");
+  DataManager::SetValue("tw_restore_encrypted", 0);
+  DataManager::SetValue(TW_RESTORE_FILE_DATE, "");
+  PartitionManager.InvalidatePartitionListSnapshot("restore");
+}
+
 int TWPartitionManager::RunRestore(const std::string& restore_name) const {
+  twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
+  if (ftpfs::is_network_source(restore_name)) {
+    ClearRestoreSelection();
+    LOGERR("FTP storage is a read-only browsing source; restore is disabled\n");
+    return false;
+  }
+  // Mount local storage as before, then validate without opening backup inputs.
+  if (!MountCurrentStorage(true)) return false;
+  // Validate every selected input before any digest/size read or any partition
+  // restore. In particular, a later partition must not fail after an earlier wipe.
+  const auto reject_source = [&] {
+    ClearRestoreSelection();
+    LOGERR("FTP storage is a read-only browsing source; restore is disabled\n");
+    return false;
+  };
+  for (const std::string& path :
+       TWFunc::SplitString(DataManager::GetStrValue("tw_restore_selected"), ';', true)) {
+    const TWPartition* part = FindPartitionByPath(path);
+    if (!part) continue;
+    if (!LocalRestoreInputs(restore_name, part->backup_file_name_, part->backup_name_))
+      return reject_source();
+    if (part->has_sub_partition_) {
+      for (const TWPartition* subpart : partitions_) {
+        if (subpart->is_sub_partition_ && subpart->sub_partition_of_ == part->mount_point_ &&
+            !LocalRestoreInputs(
+                restore_name,
+                std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_),
+                subpart->backup_name_))
+          return reject_source();
+      }
+    }
+  }
   time_t rStart, rStop;
   time(&rStart);
   std::string restore_list, restore_path;
@@ -1318,8 +1419,6 @@ int TWPartitionManager::RunRestore(const std::string& restore_name) const {
 
   gui2_console::info("restore_started");
   gui2_console::info("restore_folder", restore_name);
-
-  if (!MountCurrentStorage(true)) return false;
 
   int check_digest;
   DataManager::GetValue(TW_SKIP_DIGEST_CHECK_VAR, check_digest);
@@ -1361,7 +1460,11 @@ int TWPartitionManager::RunRestore(const std::string& restore_name) const {
             part_settings.part = subpart;
             if (subpart->is_sub_partition_ && subpart->sub_partition_of_ == parentPart->
                 mount_point_) {
-              if (check_digest > 0 && !TwrpDigestDriver::CheckDigest(full_filename)) return false;
+              subpart->SetBackupFileName(
+                  std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_));
+              const auto sub_filename =
+                  fs::path(part_settings.backup_folder) / subpart->backup_file_name_;
+              if (check_digest > 0 && !TwrpDigestDriver::CheckDigest(sub_filename)) return false;
               part_settings.total_restore_size += subpart->GetRestoreSize(&part_settings);
             }
           }
@@ -1419,6 +1522,12 @@ int TWPartitionManager::RunRestore(const std::string& restore_name) const {
 }
 
 void TWPartitionManager::SetRestoreFiles(const std::string& restore_name) const {
+  twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
+  ClearRestoreSelection();
+  if (ftpfs::is_network_source(restore_name)) {
+    LOGERR("FTP storage is a read-only browsing source; restore is disabled\n");
+    return;
+  }
   // Start with the default values
   std::string restore_list;
   bool get_date = true, check_encryption = true;
@@ -1437,6 +1546,13 @@ void TWPartitionManager::SetRestoreFiles(const std::string& restore_name) const 
     const std::string name = entry.path().filename().string();
     if (name.size() <= 2) continue;
     const std::string file_path = fs::path(restore_name) / name;
+    // directory_entry names are local, but the individual file can alias FTP.
+    // Do this before stat, encryption detection or publishing any selection.
+    if (ftpfs::is_network_source(file_path)) {
+      ClearRestoreSelection();
+      LOGERR("FTP storage is a read-only browsing source; restore is disabled\n");
+      return;
+    }
 
     if (get_date) {
       struct stat st{};
@@ -1809,8 +1925,8 @@ void TWPartitionManager::UpdateSystemDetails(const bool defer_data_size,
   const std::string current_storage_path = DataManager::GetCurrentStoragePath();
   if (TWPartition* free_storage = FindPartitionByPath(current_storage_path)) {
     // A refresh only observes storage. Mount/decrypt requests own state changes.
-    DataManager::SetValue(TW_STORAGE_FREE_SIZE, UnitConversion::FormatBytes(
-        free_storage->IsMounted() ? free_storage->free_ : 0));
+    DataManager::SetValue(TW_STORAGE_FREE_SIZE,
+                          StorageFreeText(free_storage, free_storage->IsMounted()));
   } else {
     LOGINFO("Unable to find storage partition '%s'.\n", current_storage_path.c_str());
   }
@@ -2125,6 +2241,7 @@ TWPartition* TWPartitionManager::FindNextStorage(const std::string& Path,
       if (partition->mount_point_ == search_path) after_match = true;
       continue;
     }
+    if (partition->IsNetworkStorage()) continue;
     if (exclude_data_media && partition->has_data_media_) continue;
     if (partition->is_storage_ && partition->is_present_) return partition;
   }
@@ -2136,7 +2253,7 @@ int TWPartitionManager::OpenLunFile(const std::string& partition_path,
                                     const std::string& lun_file) const {
   const TWPartition* part = FindPartitionByPath(partition_path);
 
-  if (!part) {
+  if (!part || part->IsNetworkStorage()) {
     LOGINFO("Unable to locate '%s' for USB storage mode.", partition_path.c_str());
     gui2_console::log_error("unable_find_part_path", partition_path);
     return false;
@@ -2235,8 +2352,9 @@ int TWPartitionManager::UsbStorageDisable() {
 }
 
 void TWPartitionManager::MountAllStorage() const {
+  twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   for (TWPartition* partition : partitions_) {
-    if (partition->is_storage_) partition->Mount(false);
+    if (partition->is_storage_ && !partition->IsNetworkStorage()) partition->Mount(false);
   }
 }
 
@@ -2416,7 +2534,7 @@ void TWPartitionManager::GetPartitionList(const std::string& list_type,
     for (const TWPartition* partition : partitions_) {
       // SetupFileSystem() calls everything mountable, so ask whether
       // there is a device to mount as well.
-      if (partition->can_be_mounted_ && partition->is_present_) {
+      if (partition->can_be_mounted_ && partition->is_present_ && !partition->IsNetworkStorage()) {
         partition_list->push_back({
           .display_name = partition->display_name_,
           .mount_point = partition->mount_point_,
@@ -2431,10 +2549,10 @@ void TWPartitionManager::GetPartitionList(const std::string& list_type,
       // device, not a place to put files.
       if (partition->is_storage_ && partition->is_present_) {
         partition_list->push_back({
-          .display_name = std::format("{} ({})", partition->storage_name_,
-                                      UnitConversion::FormatBytes(partition->free_)),
-          .mount_point = partition->storage_path_,
-          .selected = partition->storage_path_ == current_storage,
+            .display_name =
+                std::format("{} ({})", partition->storage_name_, StorageFreeText(partition, true)),
+            .mount_point = partition->storage_path_,
+            .selected = partition->storage_path_ == current_storage,
         });
       }
     }
@@ -2625,16 +2743,17 @@ void TWPartitionManager::OutputStorageFstab() const {
 
   // Iterate through all partitions
   for (const TWPartition* partition : partitions_) {
-    if (partition->is_storage_) {
+    if (partition->is_storage_ && !partition->IsNetworkStorage()) {
       fp << partition->storage_path_ << ';' << partition->storage_name_ << ";\n";
     }
   }
 }
 
 TWPartition* TWPartitionManager::GetDefaultStoragePartition() const {
+  twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
   TWPartition* res = nullptr;
   for (TWPartition* partition : partitions_) {
-    if (!partition->is_storage_) continue;
+    if (!partition->is_storage_ || partition->IsNetworkStorage()) continue;
 
     if (partition->is_settings_storage_) return partition;
 
@@ -2689,12 +2808,13 @@ bool TWPartitionManager::EnableMtp() {
 }
 
 void TWPartitionManager::AddAllMtpStorage() const {
+  twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
 #ifdef TW_HAS_MTP
   if (!mtp_pid_) return; // MTP is not enabled
 
   for (TWPartition* partition : partitions_) {
-    if (partition->is_storage_ && partition->is_present_ && partition->
-        Mount(false))
+    if (partition->is_storage_ && !partition->IsNetworkStorage() && partition->is_present_ &&
+        partition->Mount(false))
       AddRemoveMtpStorage(partition, MTP_MESSAGE_ADD_STORAGE);
   }
 #endif
@@ -2751,7 +2871,7 @@ bool TWPartitionManager::AddRemoveMtpStorage(const TWPartition* part,
   }
 
   if (part) {
-    if (part->mtp_storage_id_ == 0) return false;
+    if (part->IsNetworkStorage() || part->mtp_storage_id_ == 0) return false;
     if (message_type == MTP_MESSAGE_REMOVE_STORAGE) {
       mtp_message.message_type = MTP_MESSAGE_REMOVE_STORAGE; // Remove
       LOGINFO("sending message to remove %i\n", part->mtp_storage_id_);
@@ -2841,6 +2961,11 @@ bool TWPartitionManager::RemoveMtpStorage(const unsigned int storage_id) {
 }
 
 bool TWPartitionManager::FlashImage(const std::string& path, const std::string& filename) const {
+  twrp_operation_executor::guard transaction(twrp_operation_executor::instance().mutex());
+  if (ftpfs::is_network_source((fs::path(path) / filename).string())) {
+    LOGERR("FTP storage is a read-only browsing source; image flashing is disabled\n");
+    return false;
+  }
   int partition_count = 0;
   TWPartition* flash_part = nullptr;
   std::string flash_list;

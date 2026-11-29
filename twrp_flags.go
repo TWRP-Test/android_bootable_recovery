@@ -70,6 +70,16 @@ func twrpFlags(getVar func(string) string) ([]string, error) {
 		}
 	}
 
+	if makeBoolValue(getVar("TW_INCLUDE_FTPFS")) {
+		if !makeBoolValue(getVar("TW_INCLUDE_WIFI")) {
+			return nil, fmt.Errorf("TW_INCLUDE_FTPFS requires TW_INCLUDE_WIFI=true")
+		}
+		if makeVarScalar(getVar("TARGET_ARCH")) != "arm64" {
+			return nil, fmt.Errorf("TW_INCLUDE_FTPFS requires TARGET_ARCH=arm64")
+		}
+		flags = append(flags, "-DTW_INCLUDE_FTPFS")
+	}
+
 	// Match the policy layout used by libtar and libvold.
 	if makeBoolValue(getVar("TW_INCLUDE_CRYPTO_FBE")) &&
 		makeVarScalar(getVar("TW_USE_FSCRYPT_POLICY")) == "1" {

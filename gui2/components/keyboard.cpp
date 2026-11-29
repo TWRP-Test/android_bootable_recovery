@@ -91,17 +91,27 @@ constexpr uint32_t kBlinkMs = 500;
 lv_timer_t* blink_timer = nullptr;
 lv_obj_t* blink_field = nullptr;
 bool blink_on = true;
+bool blink_requires_focus = false;
+void blink_stop();
 
 void blink_timer_cb(lv_timer_t*) {
   if (blink_field == nullptr) return;
+  if (blink_requires_focus &&
+      (!field_available(blink_field) || !lv_obj_has_state(blink_field, LV_STATE_FOCUSED))) {
+    lv_obj_remove_state(blink_field, LV_STATE_FOCUSED);
+    blink_stop();
+    return;
+  }
   blink_on = !blink_on;
   lv_obj_set_style_border_opa(blink_field, blink_on ? LV_OPA_COVER : LV_OPA_TRANSP,
                               LV_PART_CURSOR);
 }
 
-void blink_field_is(lv_obj_t* textarea) {
+void blink_field_is(lv_obj_t* textarea, bool requires_focus = false) {
   if (blink_field != nullptr && blink_field != textarea)
-    lv_obj_set_style_border_opa(blink_field, LV_OPA_COVER, LV_PART_CURSOR);
+    lv_obj_set_style_border_opa(blink_field, blink_requires_focus ? LV_OPA_TRANSP : LV_OPA_COVER,
+                                LV_PART_CURSOR);
+  blink_requires_focus = requires_focus;
   blink_field = textarea;
   blink_on = true;
   if (textarea == nullptr) return;
@@ -324,6 +334,7 @@ lv_obj_t* keyboard::create(const keyboard_options& options) {
   if (options.parent == nullptr || options.metrics == nullptr) return nullptr;
   metrics_ = options.metrics;
   strings_ = options.strings;
+  manage_field_focus_ = options.manage_field_focus;
   textarea_ = options.textarea;
   layout_ = options.layout;
   shell_row_ = options.shell_row;
@@ -369,7 +380,7 @@ lv_obj_t* keyboard::create(const keyboard_options& options) {
   lv_obj_set_flex_align(rows_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
   prepare_field(textarea_, gui2_core::ui.primary_text);
-  blink_field_is(textarea_);
+  if (!manage_field_focus_) blink_field_is(textarea_);
 
   build_rows();
   manually_hidden_ = options.start_hidden;
@@ -396,16 +407,33 @@ void keyboard::focus_event_cb(lv_event_t* event) {
     self->fields_.erase(std::remove(self->fields_.begin(), self->fields_.end(), textarea),
                         self->fields_.end());
     if (self->textarea_ == textarea) {
-      self->textarea_ = self->fields_.empty() ? nullptr : self->fields_.front();
-      if (blink_field == textarea) blink_field = nullptr;
-      blink_field_is(self->textarea_);
+      if (self->manage_field_focus_) {
+        if (blink_field == textarea) blink_stop();
+        self->textarea_ = nullptr;
+        self->hide(true);
+      } else {
+        self->textarea_ = self->fields_.empty() ? nullptr : self->fields_.front();
+        if (blink_field == textarea) blink_field = nullptr;
+        blink_field_is(self->textarea_);
+      }
     }
     return;
   }
+  if (self->manage_field_focus_ && code == LV_EVENT_STATE_CHANGED && self->textarea_ == textarea &&
+      !field_available(textarea)) {
+    self->textarea_ = nullptr;
+    self->hide(true);
+    return;
+  }
   if (code != LV_EVENT_CLICKED && code != LV_EVENT_FOCUSED) return;
+  if (self->manage_field_focus_ && !field_available(textarea)) {
+    // LVGL can set FOCUSED before dispatching a queued focus event.
+    lv_obj_remove_state(textarea, LV_STATE_FOCUSED);
+    return;
+  }
   self->textarea_ = textarea;
   current_keyboard = self;
-  blink_field_is(textarea);
+  if (!self->manage_field_focus_) blink_field_is(textarea);
   self->show();
 }
 
@@ -415,6 +443,15 @@ void keyboard::bind(lv_obj_t* textarea) {
   fields_.push_back(textarea);
   if (textarea_ == nullptr) textarea_ = textarea;
   prepare_field(textarea, gui2_core::ui.primary_text);
+  if (manage_field_focus_) {
+    // LVGL draws the cursor even without FOCUSED. Gate the whole part so an
+    // old blink write or a theme background cannot leave another caret lit.
+    lv_obj_set_style_opa(textarea, LV_OPA_TRANSP, LV_PART_CURSOR);
+    lv_obj_set_style_opa(textarea, LV_OPA_COVER, LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_opa(textarea, LV_OPA_TRANSP, LV_PART_CURSOR | LV_STATE_DISABLED);
+    lv_obj_set_style_anim_duration(textarea, 0, LV_PART_CURSOR);
+    lv_obj_remove_state(textarea, LV_STATE_FOCUSED);
+  }
   lv_obj_add_event_cb(textarea, focus_event_cb, LV_EVENT_ALL, this);
 }
 
@@ -600,16 +637,28 @@ void keyboard::key_event_cb(lv_event_t* event) {
   if (self == nullptr || button == nullptr) return;
   const auto* definition = static_cast<const key*>(lv_obj_get_user_data(button));
   if (definition == nullptr) return;
+  if (self->manage_field_focus_ && (self->manually_hidden_ || !self->visible())) return;
   self->handle(*definition);
 }
 
 void keyboard::handle(const key& definition) {
+  if (manage_field_focus_ && !field_available(textarea_)) {
+    hide(true);
+    return;
+  }
   if (pin_entry_ && textarea_ != nullptr && lv_obj_has_state(textarea_, LV_STATE_DISABLED))
     return;
   if (key_callback_ != nullptr) key_callback_(user_data_);
   // Any key restarts the blink lit, so the caret is never mid-blink-off at the
   // moment it moves.
-  if (definition.kind != key_kind::HIDE) blink_field_is(textarea_);
+  if (definition.kind != key_kind::HIDE) {
+    if (!manage_field_focus_)
+      blink_field_is(textarea_);
+    else if (!manually_hidden_ && visible()) {
+      lv_obj_add_state(textarea_, LV_STATE_FOCUSED);
+      blink_field_is(textarea_, true);
+    }
+  }
 
   switch (definition.kind) {
     case key_kind::CHARACTER:
@@ -708,6 +757,7 @@ keyboard* keyboard::current() {
   if (current_keyboard == nullptr || current_keyboard->root_ == nullptr) return nullptr;
   if (current_keyboard->input_callback_ != nullptr) return current_keyboard;
   if (!field_available(current_keyboard->textarea_)) {
+    if (current_keyboard->manage_field_focus_) return nullptr;
     const auto field = std::find_if(current_keyboard->fields_.begin(),
                                     current_keyboard->fields_.end(), field_available);
     if (field == current_keyboard->fields_.end()) return nullptr;
@@ -770,7 +820,14 @@ void keyboard::focus_next() {
   }
 }
 
+void keyboard::clear_field_focus() {
+  if (!manage_field_focus_) return;
+  if (std::find(fields_.begin(), fields_.end(), blink_field) != fields_.end()) blink_stop();
+  for (auto* field : fields_) lv_obj_remove_state(field, LV_STATE_FOCUSED);
+}
+
 void keyboard::detach() {
+  clear_field_focus();
   unregister_keyboard(this);
   for (lv_obj_t* field : fields_) lv_obj_remove_event_cb_with_user_data(field, focus_event_cb, this);
   fields_.clear();
@@ -812,6 +869,12 @@ static void reveal_field(lv_obj_t* textarea, lv_obj_t* keyboard_root, int restin
 
 void keyboard::show() {
   if (root_ == nullptr || rows_ == nullptr) return;
+  if (manage_field_focus_) {
+    if (!field_available(textarea_)) return;
+    clear_field_focus();
+    lv_obj_add_state(textarea_, LV_STATE_FOCUSED);
+    blink_field_is(textarea_, true);
+  }
   manually_hidden_ = false;
   current_keyboard = this;
   lv_anim_delete(rows_, slide_y_cb);
@@ -844,6 +907,8 @@ void keyboard::hide(bool force) {
 }
 
 void keyboard::hide_internal() {
+  if (manage_field_focus_) manually_hidden_ = true;
+  clear_field_focus();
   if (root_ != nullptr && rows_ != nullptr && !lv_obj_is_hidden(root_)) {
     lv_obj_update_layout(root_);
     const auto* running = lv_anim_get(rows_, slide_y_cb);
@@ -865,6 +930,7 @@ void keyboard::hide_internal() {
 }
 
 void keyboard::dismiss() {
+  clear_field_focus();
   unregister_keyboard(this);
   for (lv_obj_t* field : fields_) lv_obj_remove_event_cb_with_user_data(field, focus_event_cb, this);
   fields_.clear();
