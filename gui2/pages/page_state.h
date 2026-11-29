@@ -24,6 +24,7 @@
 #include "pages/progress_page.h"
 #include "pages/restore_page.h"
 #include "pages/page_router.h"
+#include "pages/network_storage_page.h"
 #include "pages/reboot_page.h"
 
 namespace gui2_pages {
@@ -96,6 +97,8 @@ struct page_state {
   int terminal_update_counter = -1;
   // The file manager is one page at many depths; this is the depth.
   std::string file_manager_path;
+  bool network_request_rejected = false;
+  network_storage_page_state network_storage_view;
   // What the options page is acting on, and what is waiting to be pasted.
   std::string file_selection;
   bool file_selection_is_folder = false;

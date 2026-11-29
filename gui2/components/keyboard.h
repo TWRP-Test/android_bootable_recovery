@@ -45,6 +45,8 @@ struct keyboard_options {
   keyboard_layout layout = keyboard_layout::LETTERS;
   // Pages that type into a field the user has to tap first start hidden.
   bool start_hidden = false;
+  // Form owns a single focused caret, visible only while this keyboard is open.
+  bool manage_field_focus = false;
   bool pin_entry = false;
   bool show_hide_key = true;
   // An extra row of the punctuation a shell needs, which is otherwise two
@@ -156,6 +158,7 @@ class keyboard {
   void handle(const key& definition);
   void focus_next();
   void hide_internal();
+  void clear_field_focus();
   static void key_event_cb(lv_event_t* event);
   static void focus_event_cb(lv_event_t* event);
   static void root_delete_cb(lv_event_t* event);
@@ -189,6 +192,7 @@ class keyboard {
   static void slide_y_cb(void* target, int32_t value);
   static void hidden_anim_done(lv_anim_t* anim);
   bool manually_hidden_ = false;
+  bool manage_field_focus_ = false;
 
   std::vector<key> keys_;  // stable storage the buttons point into
 };

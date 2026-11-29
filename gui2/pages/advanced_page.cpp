@@ -18,6 +18,10 @@ void build_advanced_page(const advanced_page_options& options) {
                                          options.strings->sideload_summary,
                                          options.option_event_callback, options.sideload_target,
                                          options.press_guard_callback);
+  if (options.network_storage_target != nullptr)
+    gui2_components::create_setting_card(options.content, *options.metrics,
+        options.strings->ftp_title, options.strings->ftp_read_only,
+        options.option_event_callback, options.network_storage_target, options.press_guard_callback);
   if (options.wifi_target != nullptr)
     gui2_components::create_setting_card(options.content, *options.metrics,
                                          options.strings->wifi_title,

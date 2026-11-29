@@ -440,6 +440,15 @@ struct language_pack {
   const char* progress_install_title;
   const char* swap_navigation;
 
+  const char* ftp_advanced;
+  const char* ftp_expand;
+  const char* ftp_collapse;
+  const char* ftp_show_password;
+  const char* ftp_hide_password;
+  const char* ftp_certificate;
+  const char* ftp_ca_hint;
+  const char* ftp_protocol_implicit;
+
   // Recovery messages; appended to preserve existing UI field order.
   const char* adopted_storage;
   const char* and_sec_wipe_err;
@@ -532,6 +541,32 @@ struct language_pack {
   const char* format_data_msg;
   const char* format_sdext_as;
   const char* formatting_using;
+  const char* ftp_browse;
+  const char* ftp_busy;
+  const char* ftp_ca;
+  const char* ftp_cancel;
+  const char* ftp_cleanup_error;
+  const char* ftp_connect;
+  const char* ftp_connected;
+  const char* ftp_connecting;
+  const char* ftp_died;
+  const char* ftp_disconnect;
+  const char* ftp_disconnected;
+  const char* ftp_disconnecting;
+  const char* ftp_encoding;
+  const char* ftp_host;
+  const char* ftp_invalid;
+  const char* ftp_local_error;
+  const char* ftp_mount_error;
+  const char* ftp_password;
+  const char* ftp_path;
+  const char* ftp_port;
+  const char* ftp_probe_error;
+  const char* ftp_protocol;
+  const char* ftp_read_only;
+  const char* ftp_title;
+  const char* ftp_user;
+  const char* ftp_wifi_required;
   const char* full_selinux;
   const char* generating_digest1;
   const char* generating_digest2;

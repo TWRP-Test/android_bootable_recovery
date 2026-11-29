@@ -2,6 +2,7 @@
 #define GUI2_APP_GUI2_RUNTIME_H
 
 #include "backend/background_backend.h"
+#include "backend/network_storage_backend.h"
 #include "backend/console_backend.h"
 #include "backend/file_manager_backend.h"
 #include "backend/install_backend.h"
@@ -35,6 +36,7 @@ struct runtime_state {
   gui2_backend::restore_backend* restore = nullptr;
   gui2_backend::terminal_backend* terminal = nullptr;
   gui2_backend::wifi_backend* wifi = nullptr;
+  gui2_backend::network_storage_backend* network_storage = nullptr;
   gui2_backend::file_manager_backend* file_manager = nullptr;
   gui2_backend::install_backend* install = nullptr;
   gui2_backend::sideload_backend* sideload = nullptr;

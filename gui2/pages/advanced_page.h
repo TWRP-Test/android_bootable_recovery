@@ -17,6 +17,7 @@ struct advanced_page_options {
   const void* export_log_target = nullptr;
   // Null hides the row, which is what a build without Wi-Fi wants.
   const void* wifi_target = nullptr;
+  const void* network_storage_target = nullptr;
   const void* sideload_target = nullptr;
   // The legacy advanced tools; null hides a row the device does not qualify for.
   const void* twrp_folder_target = nullptr;

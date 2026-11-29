@@ -34,10 +34,14 @@ func globalSrcs(ctx android.BaseContext) []string {
 }
 
 func globalRequired(ctx android.BaseContext) []string {
+	var required []string
 	if getMakeValue(ctx, "TW_OZIP_DECRYPT_KEY") != "" {
-		return []string{"ozip_decrypt"}
+		required = append(required, "ozip_decrypt")
 	}
-	return nil
+	if getMakeBool(ctx, "TW_INCLUDE_FTPFS") {
+		required = append(required, "ftpfsd")
+	}
+	return required
 }
 
 func twrpRecoveryDefaults(ctx android.LoadHookContext) {

@@ -46,6 +46,7 @@
 #include "pages/action_definitions.h"
 #include "pages/action_page.h"
 #include "pages/advanced_page.h"
+#include "pages/network_storage_page.h"
 #include "pages/console_page.h"
 #include "pages/backup_page.h"
 #include "pages/decrypt_page.h"
@@ -115,6 +116,7 @@ static gui2_backend::mount_backend*& mount = runtime.mount;
 static gui2_backend::restore_backend*& restore = runtime.restore;
 static gui2_backend::terminal_backend*& terminal = runtime.terminal;
 static gui2_backend::wifi_backend*& wifi = runtime.wifi;
+static gui2_backend::network_storage_backend*& network_storage = runtime.network_storage;
 static gui2_backend::file_manager_backend*& file_manager = runtime.file_manager;
 static gui2_backend::install_backend*& install = runtime.install;
 static gui2_backend::startup_backend*& startup = runtime.startup;
@@ -453,6 +455,7 @@ enum class settings_target {
   KEYBOARD_SETTINGS,
   ADVANCED_WIPE,
   FILE_MANAGER,
+  NETWORK_STORAGE,
   WIFI,
   SIDELOAD,
   FORMAT_DATA,
@@ -480,6 +483,7 @@ static constexpr settings_target general_settings_target = settings_target::GENE
 static constexpr settings_target keyboard_settings_target = settings_target::KEYBOARD_SETTINGS;
 static constexpr settings_target advanced_wipe_target = settings_target::ADVANCED_WIPE;
 static constexpr settings_target file_manager_target = settings_target::FILE_MANAGER;
+static constexpr settings_target network_storage_target = settings_target::NETWORK_STORAGE;
 static constexpr settings_target wifi_target = settings_target::WIFI;
 static constexpr settings_target sideload_target = settings_target::SIDELOAD;
 static constexpr settings_target format_data_target = settings_target::FORMAT_DATA;
@@ -647,6 +651,12 @@ static void navigate_back(void) {
                 nullptr, page_transition::POP);
   } else if (page_router.current() == page_kind::FILE_ACTIONS) {
     navigate_to(page_kind::FILE_MANAGER, nullptr, page_transition::POP);
+  } else if (page_router.current() == page_kind::NETWORK_STORAGE_INPUT) {
+    navigate_to(page_kind::NETWORK_STORAGE, nullptr, page_transition::POP);
+  } else if (page_router.current() == page_kind::NETWORK_STORAGE) {
+    navigate_to(page_kind::ACTION,
+                &gui2_pages::action_definitions()[static_cast<int>(action_id::ADVANCED)],
+                page_transition::POP);
   } else if (page_router.current() == page_kind::WIFI_PASSWORD) {
     navigate_to(page_kind::WIFI, nullptr, page_transition::POP);
   } else if (page_router.current() == page_kind::FASTBOOTD ||
@@ -1153,6 +1163,7 @@ static gui2_shell::page_scaffold_result create_page_scaffold(
   page_state.backup_keyboard_widget.dismiss();
   page_state.restore_keyboard_widget.dismiss();
   page_state.terminal_keyboard_widget.dismiss();
+  page_state.network_storage_view.detach();
   page_state.file_input_keyboard.dismiss();
   page_state.file_input = nullptr;
   page_state.file_input_submit = nullptr;
@@ -1327,6 +1338,8 @@ static void settings_option_event_cb(lv_event_t* event) {
     page_state.install_repack = false;
     navigate_to(page_kind::FILE_MANAGER);
   }
+  else if (*target == settings_target::NETWORK_STORAGE)
+    navigate_to(page_kind::NETWORK_STORAGE);
   else if (*target == settings_target::WIFI)
     navigate_to(page_kind::WIFI);
   else if (*target == settings_target::SIDELOAD)
@@ -1779,6 +1792,12 @@ static constexpr file_action file_action_delete = file_action::DELETE;
 static void open_file_command(const char* label, const std::string& command,
                               const std::string& filename, const std::string* text3,
                               bool danger) {
+  if (ftpfs::is_path(filename) ||
+      (text3 != nullptr && (text3->find(ftpfs::legacy_mountpoint) != std::string::npos ||
+                            text3->find(ftpfs::mountpoint) != std::string::npos))) {
+    navigate_to(page_kind::NETWORK_STORAGE);
+    return;
+  }
   std::string line = command + " \"" + filename + "\"";
   if (text3 != nullptr) line += " \"" + *text3 + "\"";
   tool_request request;
@@ -1816,6 +1835,10 @@ static void file_action_event_cb(lv_event_t* event) {
   if (action == nullptr || file_manager == nullptr) return;
 
   const std::string& target = page_state.file_selection;
+  if (ftpfs::is_path(target)) {
+    navigate_to(page_kind::NETWORK_STORAGE);
+    return;
+  }
   switch (*action) {
     case file_action::EDIT:
       // editfile: nano "<file>" typed into the terminal.
@@ -2185,6 +2208,69 @@ static void poll_wifi(uint64_t now_ms) {
   if (finished != wifi_job::REPORT) wifi_refresh_page();
 }
 
+// ---- Network storage -------------------------------------------------------
+static ftpfs::connection network_connection;
+static ftpfs::status network_seen;
+static bool network_wifi_seen = false;
+static void refresh_network_storage() {
+  if (!network_storage) return;
+  network_seen = network_storage->snapshot();
+  network_wifi_seen = network_storage->wifi_enabled();
+  page_state.network_storage_view.refresh(network_seen, network_wifi_seen,
+      page_state.network_request_rejected);
+}
+static void network_action_cb(lv_event_t* event) {
+  if (lv_event_get_code(event) != LV_EVENT_CLICKED || !accept_click(event) || !network_storage) return;
+  const auto* selected = static_cast<const gui2_pages::network_action*>(lv_event_get_user_data(event));
+  if (!selected) return;
+  using action = gui2_pages::network_action;
+  page_state.network_request_rejected = false;
+  switch (*selected) {
+    case action::connect:
+      page_state.network_storage_view.collect();
+      page_state.network_request_rejected = !network_storage->connect(network_connection);
+      break;
+    case action::wifi:
+      if (wifi != nullptr && wifi->available()) navigate_to(page_kind::WIFI);
+      return;
+    case action::disconnect:
+      page_state.network_request_rejected = !network_storage->disconnect();
+      break;
+    case action::cancel: network_storage->cancel(); break;
+    case action::browse:
+      if (network_storage->snapshot().state != ftpfs::phase::connected) return;
+      page_state.file_manager_path = ftpfs::mountpoint;
+      navigate_to(page_kind::FILE_MANAGER); return;
+  }
+  refresh_network_storage();
+}
+static void show_network_storage_page(page_transition transition) {
+  if (!network_storage || !network_storage->available()) { navigate_to(page_kind::HOME); return; }
+  create_page_scaffold(page_kind::NETWORK_STORAGE, false, strings().ftp_title,
+      nullptr, 0, transition);
+  network_seen = network_storage->snapshot();
+  network_wifi_seen = network_storage->wifi_enabled();
+  gui2_pages::network_storage_page_options options;
+  options.content = main_content; options.overlay_layer = lv_layer_top();
+  options.metrics = &ui; options.strings = &strings();
+  options.view = &page_state.network_storage_view;
+  options.connection = &network_connection; options.status = network_seen;
+  options.wifi_enabled = network_wifi_seen;
+  options.request_rejected = page_state.network_request_rejected;
+  options.callback = network_action_cb; options.press_guard = press_cancel_guard_cb;
+  options.key_callback = keyboard_feedback_cb;
+  gui2_pages::build_network_storage_page(options);
+}
+static void poll_network_storage() {
+  if (!network_storage || page_router.current() != page_kind::NETWORK_STORAGE) return;
+  const auto value = network_storage->snapshot();
+  if (value.state != network_seen.state || value.error != network_seen.error ||
+      network_storage->wifi_enabled() != network_wifi_seen) {
+    page_state.network_request_rejected = false;
+    refresh_network_storage();
+  }
+}
+
 // ---- ADB Sideload ----------------------------------------------------------
 static void sideload_option_cb(lv_event_t* event) {
   if (lv_event_get_code(event) != LV_EVENT_VALUE_CHANGED) return;
@@ -2390,6 +2476,10 @@ static void file_paste_cb(lv_event_t* event) {
   if (page_state.file_clipboard.empty()) return;
   const std::string source = page_state.file_clipboard;
   const std::string destination = page_state.file_manager_path;
+  if (ftpfs::is_path(source) || ftpfs::is_path(destination)) {
+    navigate_to(page_kind::NETWORK_STORAGE);
+    return;
+  }
   std::string command = "mv";
   const char* label = strings().fm_move;
   if (!page_state.file_clipboard_move) {
@@ -2409,7 +2499,8 @@ static void file_cancel_paste_cb(lv_event_t* event) {
 }
 
 static void file_create_cb(lv_event_t* event) {
-  if (!accept_click(event) || file_manager == nullptr) return;
+  if (!accept_click(event) || file_manager == nullptr || ftpfs::is_path(page_state.file_manager_path))
+    return;
   page_state.file_input_kind = gui2_pages::page_state::file_input_mode::create_folder;
   navigate_to(page_kind::FILE_INPUT);
 }
@@ -2644,17 +2735,19 @@ static std::string file_manager_otg_key(const std::vector<gui2_backend::mount_ta
 // direction: 1 going deeper, -1 coming back up, 0 for a plain refresh.
 static void build_file_manager_body(int direction) {
   file_manager_entries.clear();
+  bool pending = false;
   if (file_manager != nullptr) {
     auto listing = file_manager->list(page_state.file_manager_path, {});
     // GetFileList: a folder that will not open sends the list to its parent.
-    while (!listing.opened && page_state.file_manager_path != "/") {
+    while (!listing.pending && !listing.opened && page_state.file_manager_path != "/") {
       const std::string parent = parent_path(page_state.file_manager_path);
       page_state.file_manager_path = parent.empty() ? "/" : parent;
       listing = file_manager->list(page_state.file_manager_path, {});
     }
+    pending = listing.pending;
     file_manager_entries = std::move(listing.folders);
     for (auto& entry : listing.files) file_manager_entries.push_back(std::move(entry));
-    if (settings != nullptr)
+    if (settings != nullptr && !ftpfs::is_path(page_state.file_manager_path))
       settings->set("tw_file_location1", page_state.file_manager_path);
   }
   // targets() only consumes the worker-published snapshot; never mount or
@@ -2711,12 +2804,18 @@ static void build_file_manager_body(int direction) {
   options.entry_long_press_callback = file_manager_entry_long_cb;
   options.crumb_parent = page_layer;
   options.crumb_y = lv_obj_get_y(file_manager_toolbar.root) - gui2_pages::crumb_bar_height(ui);
-  options.hold_tip_dismissed = &page_state.file_hold_tip_dismissed;
+  const bool read_only = ftpfs::is_path(page_state.file_manager_path);
+  if (page_state.file_create_button != nullptr)
+    lv_obj_set_hidden(page_state.file_create_button, read_only);
+  if (page_state.file_clipboard_footer != nullptr)
+    lv_obj_set_hidden(page_state.file_clipboard_footer, read_only);
+  options.hold_tip_dismissed = read_only ? nullptr : &page_state.file_hold_tip_dismissed;
   options.show_parent_row = page_state.file_manager_path != "/";
   options.parent_label = strings().fm_parent;
   options.parent_callback = file_manager_parent_cb;
   options.show_sizes = true;
-  options.empty_text = page_state.file_search.empty() ? nullptr : strings().search_empty;
+  options.empty_text = pending ? strings().calculating :
+      page_state.file_search.empty() ? nullptr : strings().search_empty;
   options.press_guard_callback = press_cancel_guard_cb;
   file_manager_view = gui2_pages::build_file_manager_page(options);
   if (direction != 0) gui2_pages::animate_file_list(file_manager_view, ui, direction > 0);
@@ -2896,6 +2995,10 @@ static void install_entry_cb(lv_event_t* event) {
 
 // The install list's own pick, reached from a file manager row.
 static bool flash_from_file_manager(const gui2_backend::file_entry& entry) {
+  if (ftpfs::is_path(page_state.file_manager_path)) {
+    navigate_to(page_kind::NETWORK_STORAGE);
+    return true;
+  }
   if (!install_filter_matches(entry.name)) return false;
   page_state.install_from_file_manager = true;
   select_install_file(page_state.file_manager_path, entry.name);
@@ -2917,6 +3020,7 @@ static void install_parent_cb(lv_event_t* event);
 
 // direction: 1 going deeper, -1 coming back up, 0 for a plain refresh.
 static void build_install_body(int direction) {
+  if (ftpfs::is_path(page_state.install_path)) page_state.install_path = "/";
   install_entries.clear();
   if (file_manager != nullptr) {
     static const gui2_backend::file_filter repack_filter{ ".img", "" };
@@ -5704,6 +5808,8 @@ static void show_action_page(const action_definition& definition, page_transitio
     advanced_options.file_manager_target = &file_manager_target;
     // Absent from the build, or switched off for this device: no row at all.
     advanced_options.sideload_target = sideload != nullptr ? &sideload_target : nullptr;
+    advanced_options.network_storage_target = network_storage != nullptr && network_storage->available()
+        ? &network_storage_target : nullptr;
     advanced_options.wifi_target = wifi != nullptr && wifi->available() ? &wifi_target
                                                                      : nullptr;
     advanced_options.option_event_callback = settings_option_event_cb;
@@ -5829,6 +5935,12 @@ static void build_page(const gui2_pages::page_request& request) {
     case page_kind::RECORDING:
       show_recording_page(request.transition);
       return;
+    case page_kind::NETWORK_STORAGE:
+      show_network_storage_page(request.transition);
+      break;
+    case page_kind::NETWORK_STORAGE_INPUT:
+      show_network_storage_page(request.transition);
+      break;
     case page_kind::WIFI:
       show_wifi_page(request.transition);
       break;
@@ -6499,6 +6611,7 @@ static void gui2_loop_tick(void*, uint64_t now_ms) {
     refresh_install_progress();
   }
   poll_wifi(now_ms);
+  poll_network_storage();
   // A first subscription can initially be empty; consume the eventual worker
   // snapshot and hotplug changes without recreating the search field/keyboard.
   if (!mount_pending && mount != nullptr &&
@@ -6513,6 +6626,18 @@ static void gui2_loop_tick(void*, uint64_t now_ms) {
       page_host.settle();
       lv_obj_update_layout(main_content);
       lv_obj_scroll_to_y(main_content, scroll, LV_ANIM_OFF);
+    }
+  }
+  if (file_manager != nullptr) {
+    static uint64_t seen_file_revision = 0;
+    const auto revision = file_manager->revision();
+    if (revision != seen_file_revision) {
+      seen_file_revision = revision;
+      if (page_router.current() == page_kind::FILE_MANAGER) {
+        clear_file_manager_view();
+        build_file_manager_body(0);
+        page_host.settle();
+      }
     }
   }
   if (page_state.fastbootd_console.body != nullptr &&
@@ -6687,6 +6812,7 @@ int gui2_start(const gui2_context* context) {
   mount = context->mount;
   terminal = context->terminal;
   wifi = context->wifi;
+  network_storage = context->network_storage;
   file_manager = context->file_manager;
   install = context->install;
   restore = context->restore;
@@ -6756,6 +6882,9 @@ int gui2_start(const gui2_context* context) {
   callbacks.after_present = gui2_loop_after_present;
   gui2_app::run_gui2_loop(screen, pointer_indev, nullptr, callbacks);
 
+  if (network_storage != nullptr) network_storage->stop();
+  if (file_manager != nullptr) file_manager->stop();
+  network_connection.password.clear();
   if (startup != nullptr) {
     startup->finish();
     startup = nullptr;
