@@ -907,9 +907,15 @@ public:
   void CloseUevent();
 
   // Session owns its worker/PID. GUI owner must StopNetworkStorage before exit.
-  ftpfs::session& NetworkStorage() { return network_storage_; }
-  const ftpfs::session& NetworkStorage() const { return network_storage_; }
-  void StopNetworkStorage() { network_storage_.stop(); }
+  ftpfs::session& NetworkStorage() {
+    return network_storage_;
+  }
+  const ftpfs::session& NetworkStorage() const {
+    return network_storage_;
+  }
+  void StopNetworkStorage() {
+    network_storage_.stop();
+  }
 
   // Adds a new partition to the partitions_ vector
   void AddPartition(TWPartition* part);
@@ -1048,7 +1054,9 @@ private:
   // Display value for super partitions
   std::vector<std::string> super_partition_list_;
   // Last member: its worker stops before the container/snapshot members die.
-  ftpfs::session network_storage_{[this](bool connected) { return PublishNetworkStorage(connected); }};
+  ftpfs::session network_storage_{ [this](bool connected) {
+    return PublishNetworkStorage(connected);
+  } };
 };
 
 extern TWPartitionManager PartitionManager;

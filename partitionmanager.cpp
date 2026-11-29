@@ -892,8 +892,7 @@ int TWPartitionManager::MountCurrentStorage(const bool display_error) const {
     MountByPath(current_storage_path, display_error)) {
     if (const TWPartition* free_storage =
         FindPartitionByPath(current_storage_path))
-      DataManager::SetValue(
-          TW_STORAGE_FREE_SIZE, StorageFreeText(free_storage, true));
+      DataManager::SetValue(TW_STORAGE_FREE_SIZE, StorageFreeText(free_storage, true));
     return true;
   }
   return false;
@@ -1294,9 +1293,9 @@ static bool LocalRestoreInputs(const std::string& folder, const std::string& fil
                                const std::string& backup_name) {
   const fs::path archive = fs::path(folder) / filename;
   const fs::path info = fs::path(folder) / (backup_name + ".info");
-  if (ftpfs::is_network_source(archive.string()) ||
-      ftpfs::is_network_source(info.string()) ||
-      ftpfs::is_network_source(archive.parent_path().string())) return false;
+  if (ftpfs::is_network_source(archive.string()) || ftpfs::is_network_source(info.string()) ||
+      ftpfs::is_network_source(archive.parent_path().string()))
+    return false;
 
   std::error_code ec;
   fs::directory_iterator it(archive.parent_path(), ec);
@@ -1304,7 +1303,8 @@ static bool LocalRestoreInputs(const std::string& folder, const std::string& fil
   const std::string prefix = archive.filename().string();
   for (const auto& entry : it) {
     if (entry.path().filename().string().starts_with(prefix) &&
-        ftpfs::is_network_source(entry.path().string())) return false;
+        ftpfs::is_network_source(entry.path().string()))
+      return false;
   }
   return true;
 }
@@ -1312,16 +1312,18 @@ static bool LocalRestoreInputs(const std::string& folder, const std::string& fil
 bool TWPartitionManager::RestorePartition(PartitionSettings* part_settings) const {
   // A direct call must validate the whole operation before restoring its parent.
   TWPartition* parent = part_settings->part;
-  if (!LocalRestoreInputs(part_settings->backup_folder, parent->backup_file_name_, parent->backup_name_)) {
+  if (!LocalRestoreInputs(part_settings->backup_folder, parent->backup_file_name_,
+                          parent->backup_name_)) {
     ClearRestoreSelection();
     return false;
   }
   if (parent->has_sub_partition_) {
     for (const TWPartition* subpart : partitions_) {
       if (subpart->is_sub_partition_ && subpart->sub_partition_of_ == parent->mount_point_ &&
-          !LocalRestoreInputs(part_settings->backup_folder,
-                              std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_),
-                              subpart->backup_name_)) {
+          !LocalRestoreInputs(
+              part_settings->backup_folder,
+              std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_),
+              subpart->backup_name_)) {
         ClearRestoreSelection();
         return false;
       }
@@ -1385,16 +1387,20 @@ int TWPartitionManager::RunRestore(const std::string& restore_name) const {
     LOGERR("FTP storage is a read-only browsing source; restore is disabled\n");
     return false;
   };
-  for (const std::string& path : TWFunc::SplitString(DataManager::GetStrValue("tw_restore_selected"), ';', true)) {
+  for (const std::string& path :
+       TWFunc::SplitString(DataManager::GetStrValue("tw_restore_selected"), ';', true)) {
     const TWPartition* part = FindPartitionByPath(path);
     if (!part) continue;
-    if (!LocalRestoreInputs(restore_name, part->backup_file_name_, part->backup_name_)) return reject_source();
+    if (!LocalRestoreInputs(restore_name, part->backup_file_name_, part->backup_name_))
+      return reject_source();
     if (part->has_sub_partition_) {
       for (const TWPartition* subpart : partitions_) {
         if (subpart->is_sub_partition_ && subpart->sub_partition_of_ == part->mount_point_ &&
-            !LocalRestoreInputs(restore_name,
-                                std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_),
-                                subpart->backup_name_)) return reject_source();
+            !LocalRestoreInputs(
+                restore_name,
+                std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_),
+                subpart->backup_name_))
+          return reject_source();
       }
     }
   }
@@ -1454,8 +1460,10 @@ int TWPartitionManager::RunRestore(const std::string& restore_name) const {
             part_settings.part = subpart;
             if (subpart->is_sub_partition_ && subpart->sub_partition_of_ == parentPart->
                 mount_point_) {
-              subpart->SetBackupFileName(std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_));
-              const auto sub_filename = fs::path(part_settings.backup_folder) / subpart->backup_file_name_;
+              subpart->SetBackupFileName(
+                  std::format("{}.{}.win", subpart->backup_name_, subpart->current_file_system_));
+              const auto sub_filename =
+                  fs::path(part_settings.backup_folder) / subpart->backup_file_name_;
               if (check_digest > 0 && !TwrpDigestDriver::CheckDigest(sub_filename)) return false;
               part_settings.total_restore_size += subpart->GetRestoreSize(&part_settings);
             }
@@ -2541,10 +2549,10 @@ void TWPartitionManager::GetPartitionList(const std::string& list_type,
       // device, not a place to put files.
       if (partition->is_storage_ && partition->is_present_) {
         partition_list->push_back({
-          .display_name = std::format("{} ({})", partition->storage_name_,
-                                      StorageFreeText(partition, true)),
-          .mount_point = partition->storage_path_,
-          .selected = partition->storage_path_ == current_storage,
+            .display_name =
+                std::format("{} ({})", partition->storage_name_, StorageFreeText(partition, true)),
+            .mount_point = partition->storage_path_,
+            .selected = partition->storage_path_ == current_storage,
         });
       }
     }
@@ -2805,8 +2813,8 @@ void TWPartitionManager::AddAllMtpStorage() const {
   if (!mtp_pid_) return; // MTP is not enabled
 
   for (TWPartition* partition : partitions_) {
-    if (partition->is_storage_ && !partition->IsNetworkStorage() && partition->is_present_ && partition->
-        Mount(false))
+    if (partition->is_storage_ && !partition->IsNetworkStorage() && partition->is_present_ &&
+        partition->Mount(false))
       AddRemoveMtpStorage(partition, MTP_MESSAGE_ADD_STORAGE);
   }
 #endif

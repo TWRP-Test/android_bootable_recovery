@@ -2,8 +2,8 @@
 #define GUI2_PAGES_NETWORK_STORAGE_PAGE_H
 #include "components/keyboard.h"
 #include "core/ui_metrics.h"
-#include "i18n/i18n.h"
 #include "ftpfs/session.h"
+#include "i18n/i18n.h"
 #include "lvgl.h"
 namespace gui2_pages {
 enum class network_action { connect, disconnect, cancel, browse, wifi };
@@ -56,5 +56,5 @@ struct network_storage_page_state {
 };
 void build_network_storage_page(const network_storage_page_options& options);
 const char* network_storage_status(const gui2_i18n::language_pack& strings, ftpfs::status status);
-}
+}  // namespace gui2_pages
 #endif

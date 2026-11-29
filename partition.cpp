@@ -1895,9 +1895,9 @@ static bool LocalRestoreInputs(const std::string& folder, const std::string& fil
                                const std::string& backup_name) {
   const fs::path archive = fs::path(folder) / filename;
   const fs::path info = fs::path(folder) / (backup_name + ".info");
-  if (ftpfs::is_network_source(archive.string()) ||
-      ftpfs::is_network_source(info.string()) ||
-      ftpfs::is_network_source(archive.parent_path().string())) return false;
+  if (ftpfs::is_network_source(archive.string()) || ftpfs::is_network_source(info.string()) ||
+      ftpfs::is_network_source(archive.parent_path().string()))
+    return false;
 
   std::error_code ec;
   fs::directory_iterator it(archive.parent_path(), ec);
@@ -1905,7 +1905,8 @@ static bool LocalRestoreInputs(const std::string& folder, const std::string& fil
   const std::string prefix = archive.filename().string();
   for (const auto& entry : it) {
     if (entry.path().filename().string().starts_with(prefix) &&
-        ftpfs::is_network_source(entry.path().string())) return false;
+        ftpfs::is_network_source(entry.path().string()))
+      return false;
   }
   return true;
 }
@@ -1921,7 +1922,8 @@ static bool RejectRestoreSource() {
 }
 
 bool TWPartition::Restore(PartitionSettings* part_settings) {
-  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_)) return RejectRestoreSource();
+  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_))
+    return RejectRestoreSource();
   if (IsNetworkStorage()) return false;
   TWFunc::GuiOperationText(TW_RESTORE_TEXT, display_name_, gui2_console::text("restoring_hdr"));
   LOGINFO("Restore filename is: %s/%s\n", part_settings->backup_folder.c_str(),
@@ -2436,7 +2438,8 @@ bool TWPartition::BackupImage(PartitionSettings* part_settings) {
 
 bool TWPartition::RawReadWrite(const PartitionSettings* part_settings) const {
   if (part_settings->pm_method != PartitionManagerOp::kBackup &&
-      !LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_)) return RejectRestoreSource();
+      !LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_))
+    return RejectRestoreSource();
   uint64_t remain = backup_size_;
   uint64_t backed_up_size = 0;
   std::string srcfn, destfn;
@@ -2542,7 +2545,8 @@ uint64_t TWPartition::GetRestoreSize(PartitionSettings* part_settings) {
 }
 
 bool TWPartition::RestoreTar(PartitionSettings* part_settings) {
-  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_)) return RejectRestoreSource();
+  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_))
+    return RejectRestoreSource();
   bool ret = false;
   std::string restore_file_system = GetRestoreFileSystem(part_settings);
 
@@ -2599,7 +2603,8 @@ bool TWPartition::RestoreTar(PartitionSettings* part_settings) {
 }
 
 bool TWPartition::RestoreImage(PartitionSettings* part_settings) {
-  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_)) return RejectRestoreSource();
+  if (!LocalRestoreInputs(part_settings->backup_folder, backup_file_name_, backup_name_))
+    return RejectRestoreSource();
   const std::string restore_file_system = GetRestoreFileSystem(part_settings);
 
   TWFunc::GuiOperationText(TW_RESTORE_TEXT, backup_display_name_,

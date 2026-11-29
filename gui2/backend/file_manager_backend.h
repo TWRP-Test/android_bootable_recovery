@@ -46,7 +46,9 @@ class file_manager_backend {
   virtual create_folder_result create_folder(const std::string&, const std::string&) {
     return create_folder_result::failed;
   }
-  virtual uint64_t revision() const { return 0; }
+  virtual uint64_t revision() const {
+    return 0;
+  }
   virtual void stop() {}
 };
 

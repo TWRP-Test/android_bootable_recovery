@@ -6,7 +6,9 @@ namespace gui2_backend {
 class twrp_network_storage_backend final : public network_storage_backend {
  public:
   explicit twrp_network_storage_backend(wifi_backend* wifi = nullptr) : wifi_(wifi) {}
-  ~twrp_network_storage_backend() override { stop(); }
+  ~twrp_network_storage_backend() override {
+    stop();
+  }
   bool available() const override;
   bool wifi_enabled() const override;
   ftpfs::status snapshot() const override;
@@ -14,8 +16,9 @@ class twrp_network_storage_backend final : public network_storage_backend {
   bool disconnect() override;
   void cancel() override;
   void stop() override;
+
  private:
   wifi_backend* wifi_;
 };
-}
+}  // namespace gui2_backend
 #endif

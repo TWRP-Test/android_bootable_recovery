@@ -4,8 +4,8 @@
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
-#include <thread>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "file_manager_backend.h"
@@ -17,15 +17,18 @@ class twrp_file_manager_backend final : public file_manager_backend {
   ~twrp_file_manager_backend() override { stop(); }
   file_listing list(const std::string& folder, const file_filter& filter) override;
   create_folder_result create_folder(const std::string& folder, const std::string& name) override;
-  uint64_t revision() const override { return revision_.load(); }
+  uint64_t revision() const override {
+    return revision_.load();
+  }
   void stop() override;
+
  private:
   void run();
   std::thread worker_;
   std::mutex mutex_;
   std::condition_variable wake_;
   bool stopping_ = false;
-  std::atomic<uint64_t> generation_{0}, revision_{0};
+  std::atomic<uint64_t> generation_{ 0 }, revision_{ 0 };
   std::string folder_;
   file_filter filter_;
   file_listing result_;

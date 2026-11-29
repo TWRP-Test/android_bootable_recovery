@@ -1,14 +1,16 @@
 # Read-only FTP and FTPS storage
 
-Recovery builds omit FTP storage by default. To enable it on an arm64 device,
-provide a static AArch64 daemon at `prebuilt/ftpfsd/arm64/ftpfsd` and add these
-settings in BoardConfig.mk after the vendor Soong configuration:
+FTP storage is disabled by default. To enable it on an arm64 device, provide a
+static AArch64 daemon at `prebuilt/ftpfsd/arm64/ftpfsd` and set these flags in the
+device `BoardConfig.mk`:
 
 ```make
 TW_INCLUDE_WIFI := true
 TW_INCLUDE_FTPFS := true
-include bootable/recovery/ftpfs/config.mk
 ```
+
+Use a `vendor/twrp` revision whose `config/BoardConfigSoong.mk` exports
+`TW_INCLUDE_FTPFS`, `TW_INCLUDE_WIFI`, and `TARGET_ARCH` to Soong.
 
 The daemon must implement the version 1 control protocol in
 [session_wire.h](../../ftpfs/session_wire.h). Recovery starts it with

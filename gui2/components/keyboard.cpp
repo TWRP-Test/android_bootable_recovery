@@ -96,8 +96,8 @@ void blink_stop();
 
 void blink_timer_cb(lv_timer_t*) {
   if (blink_field == nullptr) return;
-  if (blink_requires_focus && (!field_available(blink_field) ||
-      !lv_obj_has_state(blink_field, LV_STATE_FOCUSED))) {
+  if (blink_requires_focus &&
+      (!field_available(blink_field) || !lv_obj_has_state(blink_field, LV_STATE_FOCUSED))) {
     lv_obj_remove_state(blink_field, LV_STATE_FOCUSED);
     blink_stop();
     return;
@@ -419,8 +419,8 @@ void keyboard::focus_event_cb(lv_event_t* event) {
     }
     return;
   }
-  if (self->manage_field_focus_ && code == LV_EVENT_STATE_CHANGED &&
-      self->textarea_ == textarea && !field_available(textarea)) {
+  if (self->manage_field_focus_ && code == LV_EVENT_STATE_CHANGED && self->textarea_ == textarea &&
+      !field_available(textarea)) {
     self->textarea_ = nullptr;
     self->hide(true);
     return;
@@ -652,7 +652,8 @@ void keyboard::handle(const key& definition) {
   // Any key restarts the blink lit, so the caret is never mid-blink-off at the
   // moment it moves.
   if (definition.kind != key_kind::HIDE) {
-    if (!manage_field_focus_) blink_field_is(textarea_);
+    if (!manage_field_focus_)
+      blink_field_is(textarea_);
     else if (!manually_hidden_ && visible()) {
       lv_obj_add_state(textarea_, LV_STATE_FOCUSED);
       blink_field_is(textarea_, true);

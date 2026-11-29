@@ -13,5 +13,5 @@ class network_storage_backend {
   virtual void cancel() = 0;
   virtual void stop() = 0;
 };
-}
+}  // namespace gui2_backend
 #endif

@@ -3,10 +3,10 @@
 
 #include <atomic>
 #include <condition_variable>
-#include <functional>
-#include <mutex>
 #include <deque>
 #include <filesystem>
+#include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -19,7 +19,7 @@ inline constexpr char mountpoint[] = "/linkerconfig/twrp-ftp/volume";
 inline constexpr char legacy_mountpoint[] = "/mnt/ftp";
 inline bool is_path(const std::string& path) {
   const auto protected_path = [](const std::string& value) {
-    for (const auto* base : {mountpoint, legacy_mountpoint})
+    for (const auto* base : { mountpoint, legacy_mountpoint })
       if (value == base || value.starts_with(std::string(base) + "/")) return true;
     return false;
   };
@@ -38,9 +38,13 @@ inline bool is_network_source(const std::string& value) {
   std::filesystem::path resolved = "/";
   unsigned links = 0;
   while (!pending.empty()) {
-    const auto component = pending.front(); pending.pop_front();
+    const auto component = pending.front();
+    pending.pop_front();
     if (component == "/" || component == ".") continue;
-    if (component == "..") { resolved = resolved.parent_path(); continue; }
+    if (component == "..") {
+      resolved = resolved.parent_path();
+      continue;
+    }
     resolved /= component;
     if (is_path(resolved.string())) return true;
     const auto status = std::filesystem::symlink_status(resolved, error);
@@ -102,17 +106,31 @@ class session {
   bool disconnect();
   void stop();
   status snapshot() const;
-  bool ready() const { return ready_.load(); }
+  bool ready() const {
+    return ready_.load();
+  }
 #ifdef FTPFS_SESSION_TEST
-  bool test_cancelled() const { return cancel_.load(); }
+  bool test_cancelled() const {
+    return cancel_.load();
+  }
   // Read only at a worker barrier, after terminal status, or after stop/join.
-  int test_mount_fd() const { return mount_fd_; }
-  std::string test_mount_identity() const { return mount_identity_; }
+  int test_mount_fd() const {
+    return mount_fd_;
+  }
+  std::string test_mount_identity() const {
+    return mount_identity_;
+  }
 #endif
   // Recovery storage transaction serializes lease acquisition with withdrawal.
-  void begin_read() { readers_.fetch_add(1); }
-  void end_read() { readers_.fetch_sub(1); }
-  bool reading() const { return readers_.load() != 0; }
+  void begin_read() {
+    readers_.fetch_add(1);
+  }
+  void end_read() {
+    readers_.fetch_sub(1);
+  }
+  bool reading() const {
+    return readers_.load() != 0;
+  }
 
  private:
   void run(connection value);
@@ -137,15 +155,15 @@ class session {
   std::condition_variable wake_;
   std::thread worker_;
   status status_;
-  std::atomic<bool> cancel_{false}, exit_{false}, ready_{false};
-  std::atomic<unsigned> readers_{0};
+  std::atomic<bool> cancel_{ false }, exit_{ false }, ready_{ false };
+  std::atomic<unsigned> readers_{ 0 };
   bool disconnect_ = false;
   int daemon_ = -1;
   std::string mount_identity_;
   int mount_fd_ = -1;
   int control_ = -1;
   int child_control_ = -1;
-  int cancel_pipe_[2] = {-1, -1};
+  int cancel_pipe_[2] = { -1, -1 };
   enum class mount_state { none, detached, attached };
   mount_state mount_state_ = mount_state::none;
   std::string directory_, config_, stage_;

@@ -42,8 +42,8 @@ static bool fileSort(const file_entry& d1, const file_entry& d2, int mSortOrder)
   return 0;
 }
 
-file_listing twrp_file_list(const std::string& folder, const file_filter& filter,
-                            bool mPathCreate, const std::function<bool()>& cancelled) {
+file_listing twrp_file_list(const std::string& folder, const file_filter& filter, bool mPathCreate,
+                            const std::function<bool()>& cancelled) {
   file_listing result;
   DIR* d;
   struct dirent* de;

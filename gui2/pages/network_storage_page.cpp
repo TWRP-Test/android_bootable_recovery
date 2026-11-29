@@ -10,8 +10,9 @@
 namespace gui2_pages {
 using namespace gui2_core;
 namespace {
-constexpr network_action action_ids[] = {network_action::connect, network_action::disconnect,
-    network_action::cancel, network_action::browse, network_action::wifi};
+constexpr network_action action_ids[] = { network_action::connect, network_action::disconnect,
+                                          network_action::cancel, network_action::browse,
+                                          network_action::wifi };
 lv_obj_t* box(lv_obj_t* parent, bool row = false) {
   auto* obj = lv_obj_create(parent);
   lv_obj_remove_style_all(obj);
@@ -42,36 +43,47 @@ void reveal_input(network_storage_page_state& v, lv_obj_t* input) {
   lv_obj_get_coords(input, &field);
   lv_obj_get_coords(content, &viewport);
   lv_obj_get_coords(v.keyboard.root(), &keys);
-  if (field.y1 < viewport.y1)
-    lv_obj_scroll_by(content, 0, viewport.y1 - field.y1, LV_ANIM_OFF);
+  if (field.y1 < viewport.y1) lv_obj_scroll_by(content, 0, viewport.y1 - field.y1, LV_ANIM_OFF);
   lv_obj_get_coords(input, &field);
   const int overlap = field.y2 + v.options.metrics->card_gap - keys.y1;
   if (overlap > 0) lv_obj_scroll_by(content, 0, -overlap, LV_ANIM_OFF);
 }
-}
+}  // namespace
 const char* network_storage_status(const gui2_i18n::language_pack& s, ftpfs::status v) {
   switch (v.error) {
-    case ftpfs::failure::invalid_config: return s.ftp_invalid;
-    case ftpfs::failure::local_setup: return s.ftp_local_error;
-    case ftpfs::failure::probe: return s.ftp_probe_error;
-    case ftpfs::failure::mount: return s.ftp_mount_error;
-    case ftpfs::failure::busy: return s.ftp_busy;
-    case ftpfs::failure::cleanup: return s.ftp_cleanup_error;
-    case ftpfs::failure::died: return s.ftp_died;
-    case ftpfs::failure::none: break;
+    case ftpfs::failure::invalid_config:
+      return s.ftp_invalid;
+    case ftpfs::failure::local_setup:
+      return s.ftp_local_error;
+    case ftpfs::failure::probe:
+      return s.ftp_probe_error;
+    case ftpfs::failure::mount:
+      return s.ftp_mount_error;
+    case ftpfs::failure::busy:
+      return s.ftp_busy;
+    case ftpfs::failure::cleanup:
+      return s.ftp_cleanup_error;
+    case ftpfs::failure::died:
+      return s.ftp_died;
+    case ftpfs::failure::none:
+      break;
   }
   switch (v.state) {
-    case ftpfs::phase::connecting: return s.ftp_connecting;
-    case ftpfs::phase::connected: return s.ftp_connected;
-    case ftpfs::phase::disconnecting: return s.ftp_disconnecting;
-    default: return s.ftp_disconnected;
+    case ftpfs::phase::connecting:
+      return s.ftp_connecting;
+    case ftpfs::phase::connected:
+      return s.ftp_connected;
+    case ftpfs::phase::disconnecting:
+      return s.ftp_disconnecting;
+    default:
+      return s.ftp_disconnected;
   }
 }
 void network_storage_page_state::collect() {
   if (!body || !options.connection) return;
   auto& c = *options.connection;
   c.encoding = "auto";
-  std::string* values[] = {&c.host, &c.port, &c.path, &c.user, &c.password, &c.ca};
+  std::string* values[] = { &c.host, &c.port, &c.path, &c.user, &c.password, &c.ca };
   for (unsigned i = 0; i < 6; ++i) *values[i] = lv_textarea_get_text(fields[i]);
 }
 void network_storage_page_state::detach() {
@@ -96,9 +108,13 @@ void network_storage_page_state::keyboard_shown(void* user_data) {
   auto& v = *static_cast<network_storage_page_state*>(user_data);
   if (!v.body) return;
   lv_obj_set_scrollable(v.options.content, true);
-  lv_obj_set_style_pad_bottom(v.options.content,
-      std::max(navigation_safe_area(), gui2_components::keyboard_reserved_height(*v.options.metrics,
-          gui2_components::keyboard_layout::LETTERS) + v.options.metrics->card_gap), 0);
+  lv_obj_set_style_pad_bottom(
+      v.options.content,
+      std::max(navigation_safe_area(),
+               gui2_components::keyboard_reserved_height(
+                   *v.options.metrics, gui2_components::keyboard_layout::LETTERS) +
+                   v.options.metrics->card_gap),
+      0);
   lv_obj_update_layout(v.options.content);
 }
 void network_storage_page_state::keyboard_hidden(void* user_data) {
@@ -132,13 +148,15 @@ void network_storage_page_state::refresh_choices() {
   lv_image_set_rotation(advanced_arrow, expanded ? 2700 : 900);
   lv_obj_update_layout(advanced_state);
   lv_obj_align_to(advanced_arrow, advanced_state, LV_ALIGN_OUT_RIGHT_MID, ui_px(18), 0);
-  lv_label_set_text(lv_obj_get_child(password_toggle, 0),
-      lv_textarea_get_password_mode(fields[4]) ? s.ftp_show_password : s.ftp_hide_password);
+  lv_label_set_text(lv_obj_get_child(password_toggle, 0), lv_textarea_get_password_mode(fields[4])
+                                                              ? s.ftp_show_password
+                                                              : s.ftp_hide_password);
   // Text can reflow while the form is being built; equalize only at its final width.
   lv_obj_update_layout(options.content);
   int protocol_height = ui_px(108);
   for (auto* card : protocols)
-    protocol_height = std::max(protocol_height, lv_obj_get_height(lv_obj_get_child(card, 0)) + ui_px(24));
+    protocol_height =
+        std::max(protocol_height, lv_obj_get_height(lv_obj_get_child(card, 0)) + ui_px(24));
   for (auto* card : protocols) lv_obj_set_height(card, protocol_height);
   lv_obj_update_layout(options.content);
 }
@@ -148,15 +166,16 @@ void network_storage_page_state::choice_cb(lv_event_t* event) {
   auto* target = static_cast<lv_obj_t*>(lv_event_get_target(event));
   if (!v.body) return;
   auto& c = *v.options.connection;
-  for (int i = 0; i < 3; ++i) if (target == v.protocols[i]) {
-    c.tls = i == 0 ? "off" : i == 2 ? "implicit" : "explicit";
-    // Once the port was edited, changing protocol must not replace it.
-    if (!v.port_edited) {
-      lv_textarea_set_text(v.fields[1], i == 2 ? "990" : "21");
-      v.port_edited = false;  // The programmatic value-change event is not a user edit.
+  for (int i = 0; i < 3; ++i)
+    if (target == v.protocols[i]) {
+      c.tls = i == 0 ? "off" : i == 2 ? "implicit" : "explicit";
+      // Once the port was edited, changing protocol must not replace it.
+      if (!v.port_edited) {
+        lv_textarea_set_text(v.fields[1], i == 2 ? "990" : "21");
+        v.port_edited = false;  // The programmatic value-change event is not a user edit.
+      }
+      if (i == 0) v.keyboard.hide(true);
     }
-    if (i == 0) v.keyboard.hide(true);
-  }
   if (target == v.advanced_row) {
     v.expanded = !v.expanded;
     if (!v.expanded) v.keyboard.hide(true);
@@ -170,7 +189,8 @@ void network_storage_page_state::refresh(ftpfs::status status, bool wifi_enabled
   options.status = status;
   options.wifi_enabled = wifi_enabled;
   options.request_rejected = rejected;
-  const bool editing = status.state == ftpfs::phase::disconnected || status.state == ftpfs::phase::error;
+  const bool editing =
+      status.state == ftpfs::phase::disconnected || status.state == ftpfs::phase::error;
   if (!editing) {
     keyboard.hide(true);
     lv_textarea_set_password_mode(fields[4], true);
@@ -185,12 +205,14 @@ void network_storage_page_state::refresh(ftpfs::status status, bool wifi_enabled
       address = "[" + address + "]";
     if (!connection.port.empty()) address += ":" + connection.port;
     lv_label_set_text(connection_address, address.c_str());
-    lv_label_set_text(connection_status, network_storage_status(*options.strings,
-        {status.state, ftpfs::failure::none}));
+    lv_label_set_text(
+        connection_status,
+        network_storage_status(*options.strings, { status.state, ftpfs::failure::none }));
   }
   lv_obj_set_hidden(status_label, status.error == ftpfs::failure::none);
   lv_label_set_text(status_label, network_storage_status(*options.strings, status));
-  lv_label_set_text(rejection_label, wifi_enabled ? options.strings->ftp_busy : options.strings->ftp_wifi_required);
+  lv_label_set_text(rejection_label,
+                    wifi_enabled ? options.strings->ftp_busy : options.strings->ftp_wifi_required);
   lv_obj_set_hidden(rejection_label, !rejected);
   lv_obj_set_hidden(actions[0], !editing || !wifi_enabled);
   lv_obj_set_hidden(actions[1], status.state != ftpfs::phase::connected);
@@ -199,7 +221,8 @@ void network_storage_page_state::refresh(ftpfs::status status, bool wifi_enabled
   lv_obj_set_hidden(actions[4], !editing || wifi_enabled);
 }
 void build_network_storage_page(const network_storage_page_options& o) {
-  if (!o.content || !o.metrics || !o.strings || !o.connection || !o.view || !o.overlay_layer) return;
+  if (!o.content || !o.metrics || !o.strings || !o.connection || !o.view || !o.overlay_layer)
+    return;
   auto& v = *o.view;
   v.detach();
   v.options = o;
@@ -218,24 +241,28 @@ void build_network_storage_page(const network_storage_page_options& o) {
   auto* protocol_group = box(v.form);
   label(protocol_group, m, s.ftp_protocol);
   auto* protocol_row = box(protocol_group, !narrow);
-  const char* protocol_names[] = {"FTP", "FTPS", s.ftp_protocol_implicit};
+  const char* protocol_names[] = { "FTP", "FTPS", s.ftp_protocol_implicit };
   auto choice = [&](lv_obj_t* parent, const char* text, int width, int height) {
-    auto* obj = gui2_components::create_choice_card(parent, m, text, width, height,
-        network_storage_page_state::choice_cb, &v, o.press_guard);
+    auto* obj = gui2_components::create_choice_card(
+        parent, m, text, width, height, network_storage_page_state::choice_cb, &v, o.press_guard);
     if (!o.press_guard) add_press_cancel_guard(obj);
     lv_obj_update_layout(obj);
-    lv_obj_set_height(obj, std::max(height, lv_obj_get_height(lv_obj_get_child(obj, 0)) + ui_px(24)));
+    lv_obj_set_height(obj,
+                      std::max(height, lv_obj_get_height(lv_obj_get_child(obj, 0)) + ui_px(24)));
     return obj;
   };
   for (int i = 0; i < 3; ++i) {
-    v.protocols[i] = choice(protocol_row, protocol_names[i], narrow ? m.content_width :
-        (m.content_width - m.card_gap * 2) / 3, ui_px(108));
+    v.protocols[i] =
+        choice(protocol_row, protocol_names[i],
+               narrow ? m.content_width : (m.content_width - m.card_gap * 2) / 3, ui_px(108));
   }
   lv_point_t show_size, hide_size;
-  lv_text_get_size(&show_size, s.ftp_show_password, m.text_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-  lv_text_get_size(&hide_size, s.ftp_hide_password, m.text_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-  const int toggle_width = std::max(ui_px(230),
-      std::max(show_size.x, hide_size.x) + card_inner_padding() * 2);
+  lv_text_get_size(&show_size, s.ftp_show_password, m.text_font, 0, 0, LV_COORD_MAX,
+                   LV_TEXT_FLAG_NONE);
+  lv_text_get_size(&hide_size, s.ftp_hide_password, m.text_font, 0, 0, LV_COORD_MAX,
+                   LV_TEXT_FLAG_NONE);
+  const int toggle_width =
+      std::max(ui_px(230), std::max(show_size.x, hide_size.x) + card_inner_padding() * 2);
   auto field = [&](lv_obj_t* parent, int index, const char* title, const std::string& value) {
     auto* group = box(parent);
     label(group, m, title);
@@ -260,8 +287,8 @@ void build_network_storage_page(const network_storage_page_options& o) {
       lv_textarea_set_password_mode(input, true);
       lv_textarea_set_password_show_time(input, 0);
       if (!narrow) lv_obj_set_width(input, m.content_width - toggle_width - m.card_gap);
-      v.password_toggle = choice(row, s.ftp_show_password,
-          narrow ? m.content_width : toggle_width, ui_px(108));
+      v.password_toggle =
+          choice(row, s.ftp_show_password, narrow ? m.content_width : toggle_width, ui_px(108));
     }
     return input;
   };
@@ -276,8 +303,8 @@ void build_network_storage_page(const network_storage_page_options& o) {
   field(v.form, 2, s.ftp_path, c.path);
   field(v.form, 3, s.ftp_user, c.user);
   field(v.form, 4, s.ftp_password, c.password);
-  v.advanced_row = gui2_components::create_setting_card(v.form, m, s.ftp_advanced, nullptr,
-      network_storage_page_state::choice_cb, &v, nullptr);
+  v.advanced_row = gui2_components::create_setting_card(
+      v.form, m, s.ftp_advanced, nullptr, network_storage_page_state::choice_cb, &v, nullptr);
   add_press_cancel_guard(v.advanced_row);
   lv_obj_set_height(v.advanced_row, ui_px(76));
   lv_obj_set_style_radius(v.advanced_row, ui_px(16), 0);
@@ -291,25 +318,30 @@ void build_network_storage_page(const network_storage_page_options& o) {
   lv_obj_set_style_border_opa(v.advanced_row, LV_OPA_40, 0);
   auto* title_block = lv_obj_get_child(v.advanced_row, 0);
   lv_point_t expanded_size, collapsed_size;
-  lv_text_get_size(&expanded_size, s.ftp_expand, m.status_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-  lv_text_get_size(&collapsed_size, s.ftp_collapse, m.status_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_text_get_size(&expanded_size, s.ftp_expand, m.status_font, 0, 0, LV_COORD_MAX,
+                   LV_TEXT_FLAG_NONE);
+  lv_text_get_size(&collapsed_size, s.ftp_collapse, m.status_font, 0, 0, LV_COORD_MAX,
+                   LV_TEXT_FLAG_NONE);
   const int state_width = std::max(expanded_size.x, collapsed_size.x);
   const int arrow_size = ui_px(30);
   const int disclosure_width = arrow_size + ui_px(18);
-  const bool stacked_disclosure = m.content_width - card_inner_padding() -
-      state_width - ui_px(72) < ui_px(120);
+  const bool stacked_disclosure =
+      m.content_width - card_inner_padding() - state_width - ui_px(72) < ui_px(120);
   const int disclosure_padding = stacked_disclosure ? ui_px(12) : 0;
-  lv_obj_set_width(title_block, std::max(1, m.content_width - disclosure_padding -
-      (stacked_disclosure ? 0 : state_width + ui_px(72))));
+  lv_obj_set_width(title_block,
+                   std::max(1, m.content_width - disclosure_padding -
+                                   (stacked_disclosure ? 0 : state_width + ui_px(72))));
   auto* title = lv_obj_get_child(title_block, 0);
   lv_obj_set_width(title, LV_PCT(100));
   lv_obj_set_style_text_font(title, m.status_font, 0);
   lv_obj_update_layout(title_block);
-  lv_obj_set_height(v.advanced_row, std::max(ui_px(76), lv_obj_get_height(title_block) + ui_px(24)));
-  lv_obj_align(title_block, stacked_disclosure ? LV_ALIGN_TOP_LEFT : LV_ALIGN_LEFT_MID,
-      0, stacked_disclosure ? ui_px(12) : 0);
+  lv_obj_set_height(v.advanced_row,
+                    std::max(ui_px(76), lv_obj_get_height(title_block) + ui_px(24)));
+  lv_obj_align(title_block, stacked_disclosure ? LV_ALIGN_TOP_LEFT : LV_ALIGN_LEFT_MID, 0,
+               stacked_disclosure ? ui_px(12) : 0);
   v.advanced_arrow = lv_obj_get_child(v.advanced_row, 1);
-  lv_image_set_src(v.advanced_arrow, gui2_svg_get_raster(&kGui2IconArrowRight, ui_px(30), ui_px(30)));
+  lv_image_set_src(v.advanced_arrow,
+                   gui2_svg_get_raster(&kGui2IconArrowRight, ui_px(30), ui_px(30)));
   lv_image_set_inner_align(v.advanced_arrow, LV_IMAGE_ALIGN_CENTER);
   lv_image_set_scale(v.advanced_arrow, LV_SCALE_NONE);
   lv_obj_set_size(v.advanced_arrow, ui_px(30), ui_px(30));
@@ -323,10 +355,12 @@ void build_network_storage_page(const network_storage_page_options& o) {
     lv_obj_set_width(v.advanced_state, width);
     lv_obj_set_style_text_align(v.advanced_state, LV_TEXT_ALIGN_RIGHT, 0);
     lv_text_get_size(&expanded_size, s.ftp_expand, m.status_font, 0, 0, width, LV_TEXT_FLAG_NONE);
-    lv_text_get_size(&collapsed_size, s.ftp_collapse, m.status_font, 0, 0, width, LV_TEXT_FLAG_NONE);
+    lv_text_get_size(&collapsed_size, s.ftp_collapse, m.status_font, 0, 0, width,
+                     LV_TEXT_FLAG_NONE);
     lv_obj_set_height(v.advanced_row, lv_obj_get_height(title_block) +
-        std::max(expanded_size.y, collapsed_size.y) + ui_px(36));
-    lv_obj_align(v.advanced_state, LV_ALIGN_BOTTOM_RIGHT, -disclosure_padding - disclosure_width, -ui_px(12));
+                                          std::max(expanded_size.y, collapsed_size.y) + ui_px(36));
+    lv_obj_align(v.advanced_state, LV_ALIGN_BOTTOM_RIGHT, -disclosure_padding - disclosure_width,
+                 -ui_px(12));
   } else {
     lv_obj_align(v.advanced_state, LV_ALIGN_RIGHT_MID, -disclosure_width, 0);
   }
@@ -351,27 +385,31 @@ void build_network_storage_page(const network_storage_page_options& o) {
   lv_obj_set_style_text_color(v.status_label, m.danger, 0);
   v.rejection_label = label(v.body, m, "");
   lv_obj_set_style_text_color(v.rejection_label, m.danger, 0);
-  const char* action_names[] = {s.ftp_connect, s.ftp_disconnect, s.ftp_cancel, s.ftp_browse, s.wifi_title};
-  for (const int i : {0, 3, 1, 2, 4}) {
+  const char* action_names[] = { s.ftp_connect, s.ftp_disconnect, s.ftp_cancel, s.ftp_browse,
+                                 s.wifi_title };
+  for (const int i : { 0, 3, 1, 2, 4 }) {
     if (i == 0 || i == 3) {
-      v.actions[i] = gui2_components::create_apply_button(v.body, m, nullptr, action_names[i], o.press_guard);
+      v.actions[i] =
+          gui2_components::create_apply_button(v.body, m, nullptr, action_names[i], o.press_guard);
       lv_obj_set_pos(v.actions[i], 0, 0);
     } else if (i == 4) {
-      v.actions[i] = gui2_components::create_setting_card(v.body, m, action_names[i],
-          s.ftp_wifi_required, nullptr, nullptr, o.press_guard);
+      v.actions[i] = gui2_components::create_setting_card(
+          v.body, m, action_names[i], s.ftp_wifi_required, nullptr, nullptr, o.press_guard);
     } else {
       const int height = single_line_card_height();
-      v.actions[i] = gui2_components::create_choice_card(v.body, m, action_names[i],
-          m.content_width, height, nullptr, nullptr, o.press_guard);
+      v.actions[i] = gui2_components::create_choice_card(
+          v.body, m, action_names[i], m.content_width, height, nullptr, nullptr, o.press_guard);
       set_selected_fill(v.actions[i], false, m.card_color);
       lv_obj_set_style_bg_opa(v.actions[i], LV_OPA_COVER, 0);
       lv_obj_set_style_radius(v.actions[i], height / 3, 0);
-      lv_obj_set_height(v.actions[i],
+      lv_obj_set_height(
+          v.actions[i],
           std::max(height, lv_obj_get_height(lv_obj_get_child(v.actions[i], 0)) + ui_px(24)));
     }
     if (!o.press_guard) add_press_cancel_guard(v.actions[i]);
-    if (o.callback) lv_obj_add_event_cb(v.actions[i], o.callback, LV_EVENT_CLICKED,
-        const_cast<network_action*>(&action_ids[i]));
+    if (o.callback)
+      lv_obj_add_event_cb(v.actions[i], o.callback, LV_EVENT_CLICKED,
+                          const_cast<network_action*>(&action_ids[i]));
   }
   gui2_components::keyboard_options keys;
   keys.parent = o.overlay_layer;
@@ -384,7 +422,8 @@ void build_network_storage_page(const network_storage_page_options& o) {
   keys.key_callback = o.key_callback;
   keys.user_data = &v;
   v.keyboard.create(keys);
-  lv_obj_set_y(v.keyboard.root(), m.height - gui2_components::keyboard_reserved_height(m, keys.layout));
+  lv_obj_set_y(v.keyboard.root(),
+               m.height - gui2_components::keyboard_reserved_height(m, keys.layout));
   for (auto* input : v.fields) {
     v.keyboard.bind(input);
     lv_obj_add_event_cb(input, network_storage_page_state::edit_cb, LV_EVENT_ALL, &v);
@@ -392,4 +431,4 @@ void build_network_storage_page(const network_storage_page_options& o) {
   v.refresh_choices();
   v.refresh(o.status, o.wifi_enabled, o.request_rejected);
 }
-}
+}  // namespace gui2_pages

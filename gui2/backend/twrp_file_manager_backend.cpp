@@ -7,8 +7,8 @@
 #include <android-base/unique_fd.h>
 
 #include "partitions.hpp"
-#include "twrp_operation_executor.h"
 #include "twrp_file_list.h"
+#include "twrp_operation_executor.h"
 
 namespace gui2_backend {
 
@@ -23,8 +23,8 @@ create_folder_result twrp_file_manager_backend::create_folder(const std::string&
   android::base::unique_fd parent(open(folder.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC));
   if (parent.get() < 0) return create_folder_result::failed;
   std::error_code error;
-  const auto resolved = std::filesystem::read_symlink(
-      "/proc/self/fd/" + std::to_string(parent.get()), error);
+  const auto resolved =
+      std::filesystem::read_symlink("/proc/self/fd/" + std::to_string(parent.get()), error);
   if (error || !resolved.is_absolute() || ftpfs::is_path(resolved.string()))
     return create_folder_result::failed;
   if (mkdirat(parent.get(), name.c_str(), 0777) == 0) return create_folder_result::success;
@@ -34,14 +34,23 @@ create_folder_result twrp_file_manager_backend::create_folder(const std::string&
 }
 file_listing twrp_file_manager_backend::list(const std::string& folder, const file_filter& filter) {
   if (!ftpfs::is_path(folder)) {
-    { std::lock_guard lock(mutex_); if (!folder_.empty()) { folder_.clear(); ++generation_; } }
+    {
+      std::lock_guard lock(mutex_);
+      if (!folder_.empty()) {
+        folder_.clear();
+        ++generation_;
+      }
+    }
     return twrp_file_list(folder, filter, false);
   }
   std::lock_guard lock(mutex_);
-  if (stopping_) return {{}, {}, false, false};
+  if (stopping_) return { {}, {}, false, false };
   if (folder_ != folder || filter_.extn != filter.extn || filter_.prfx != filter.prfx) {
-    folder_ = folder; filter_ = filter; ++generation_;
-    result_ = {}; pending_ = true;
+    folder_ = folder;
+    filter_ = filter;
+    ++generation_;
+    result_ = {};
+    pending_ = true;
     if (!worker_.joinable()) worker_ = std::thread(&twrp_file_manager_backend::run, this);
     wake_.notify_all();
   }
@@ -50,7 +59,11 @@ file_listing twrp_file_manager_backend::list(const std::string& folder, const fi
   return snapshot;
 }
 void twrp_file_manager_backend::stop() {
-  { std::lock_guard lock(mutex_); stopping_ = true; ++generation_; }
+  {
+    std::lock_guard lock(mutex_);
+    stopping_ = true;
+    ++generation_;
+  }
   wake_.notify_all();
   if (worker_.joinable()) worker_.join();
 }
@@ -60,11 +73,14 @@ void twrp_file_manager_backend::run() {
     std::string folder;
     file_filter filter;
     uint64_t generation;
-    { std::unique_lock lock(mutex_);
+    {
+      std::unique_lock lock(mutex_);
       wake_.wait(lock, [&] { return stopping_ || generation_.load() != consumed; });
       if (stopping_) return;
-      generation = generation_.load(); consumed = generation;
-      folder = folder_; filter = filter_;
+      generation = generation_.load();
+      consumed = generation;
+      folder = folder_;
+      filter = filter_;
     }
     if (folder.empty()) continue;
     bool leased = false;
@@ -76,12 +92,15 @@ void twrp_file_manager_backend::run() {
     file_listing result;
     result.opened = false;
     if (leased) {
-      result = twrp_file_list(folder, filter, false, [&] { return generation_.load() != generation; });
+      result =
+          twrp_file_list(folder, filter, false, [&] { return generation_.load() != generation; });
       PartitionManager.NetworkStorage().end_read();
     }
     std::lock_guard lock(mutex_);
     if (generation_.load() != generation) continue;
-    result_ = std::move(result); pending_ = false; ++revision_;
+    result_ = std::move(result);
+    pending_ = false;
+    ++revision_;
   }
 }
 }  // namespace gui2_backend
