@@ -1,6 +1,44 @@
 #include "components/apply_button.h"
 
+#include <algorithm>
+#include <string>
+
 #include "core/ui_helpers.h"
+
+namespace {
+
+// A label long enough to wrap made the button look broken: the text was
+// centred at whatever width it needed and spilled over both edges. Fit it to
+// one line instead, with an ellipsis when the translation is wider than the
+// button.
+std::string fit_single_line(const char* text, const lv_font_t* font, int width) {
+  std::string value = text == nullptr ? "" : text;
+  lv_point_t size{};
+  lv_text_get_size(&size, value.c_str(), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  if (size.x <= width) return value;
+
+  const std::string ellipsis = "\xE2\x80\xA6";
+  int best = 0;
+  int low = 0;
+  int high = static_cast<int>(value.size());
+  while (low <= high) {
+    const int mid = low + (high - low) / 2;
+    const std::string candidate = value.substr(0, static_cast<size_t>(mid)) + ellipsis;
+    lv_text_get_size(&size, candidate.c_str(), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (size.x <= width) {
+      best = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  // Never cut a multi-byte character in half.
+  while (best > 0 && (static_cast<unsigned char>(value[static_cast<size_t>(best)]) & 0xC0) == 0x80)
+    --best;
+  return value.substr(0, static_cast<size_t>(best)) + ellipsis;
+}
+
+}  // namespace
 
 lv_obj_t* gui2_components::create_apply_button(lv_obj_t* page_layer,
                                                const gui2_core::ui_metrics& metrics,
@@ -25,8 +63,13 @@ lv_obj_t* gui2_components::create_apply_button(lv_obj_t* page_layer,
     lv_obj_add_event_cb(button, press_guard_callback, LV_EVENT_ALL, nullptr);
   if (callback != nullptr) lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, nullptr);
 
+  const int available = std::max(1, metrics.content_width - gui2_core::ui_px(32));
+  const std::string fitted = fit_single_line(text, metrics.text_font, available);
   lv_obj_t* label = lv_label_create(button);
-  lv_label_set_text(label, text == nullptr ? "" : text);
+  lv_label_set_text(label, fitted.c_str());
+  lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+  lv_obj_set_width(label, available);
+  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
   lv_obj_set_style_text_color(label, metrics.on_accent, LV_PART_MAIN);
   lv_obj_set_style_text_font(label, metrics.text_font, LV_PART_MAIN);
   lv_obj_center(label);

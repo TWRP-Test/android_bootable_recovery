@@ -4195,7 +4195,8 @@ static void backup_select_storage_cb(lv_event_t* event) {
 
 // "Refresh Sizes" runs refreshsizes and comes back to the page it was on.
 static void backup_refresh_sizes_cb(lv_event_t* event) {
-  if (lv_event_get_code(event) != LV_EVENT_CLICKED || !accept_click(event) || tools == nullptr)
+  if (lv_event_get_code(event) != LV_EVENT_CLICKED || !accept_click(event) || tools == nullptr ||
+      page_router.current() != page_kind::BACKUP)
     return;
   page_state.backup_name = textarea_text(page_state.backup_view.name_input);
   tool_request request;
@@ -4203,10 +4204,10 @@ static void backup_refresh_sizes_cb(lv_event_t* event) {
   request.title = strings().refresh_sizes_button;
   request.running = strings().refreshing_sizes;
   request.done = strings().refresh_sizes_done;
-  request.back = { page_router.current() };
-  request.after = { page_router.current() };
-  tool_job_request = request;
+  request.back = { page_kind::BACKUP };
+  request.after = { page_kind::BACKUP };
   if (!tools->start(request.job, request.target, request.value)) return;
+  tool_job_request = request;
   navigate_to(page_kind::TOOL_PROGRESS, nullptr, page_transition::PUSH);
 }
 
@@ -4883,10 +4884,11 @@ static void refresh_tool_progress(void) {
     case gui2_backend::tool_state::DONE:
       progress.state = gui2_pages::operation_state::DONE;
       break;
+    case gui2_backend::tool_state::IDLE:
     case gui2_backend::tool_state::FAILED:
       progress.state = gui2_pages::operation_state::FAILED;
       break;
-    default:
+    case gui2_backend::tool_state::RUNNING:
       progress.state = gui2_pages::operation_state::RUNNING;
       break;
   }

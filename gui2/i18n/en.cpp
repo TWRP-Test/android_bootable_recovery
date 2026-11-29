@@ -421,8 +421,8 @@ extern const language_pack kEnglish = {
       "(UTC +7) Bangkok, Hanoi, Jakarta",
       "(UTC +8) Beijing, Singapore, Hong Kong",
       "(UTC +9) Tokyo, Seoul, Yakutsk",
-      "(UTC +10) Eastern Australia, Guam",
-      "(UTC +11) Vladivostok, Solomon Islands",
+      "(UTC +10) Vladivostok, Eastern Australia, Guam",
+      "(UTC +11) Solomon Islands",
       "(UTC +12) Auckland, Wellington, Fiji",
   },
   {

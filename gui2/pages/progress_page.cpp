@@ -135,9 +135,8 @@ progress_page_view build_progress_page(const progress_page_options& options) {
   view.task_layout = options.task_layout;
   view.right_action = options.right_action;
   view.failed_right_action = options.failed_right_action;
-  const int bar_height = options.task_layout ? gui2_core::ui_px(20) :
-      std::clamp(gui2_core::ui_px(150), gui2_core::ui_px(100), gui2_core::ui_px(180));
-  const int border = options.task_layout ? 0 : std::max(2, gui2_core::ui_px(4));
+  const int bar_height = gui2_core::ui_px(20);
+  const int border = 0;
 
   view.body = lv_obj_create(options.content);
   lv_obj_set_pos(view.body, metrics.content_left, 0);
