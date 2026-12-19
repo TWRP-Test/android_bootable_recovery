@@ -793,7 +793,7 @@ void keyboard::move_cursor(bool right) {
 
 void keyboard::move_vertical(bool down) {
   key definition;
-  definition.kind = down ? key_kind::CURSOR_UP : key_kind::CURSOR_UP;
+  definition.kind = down ? key_kind::CURSOR_DOWN : key_kind::CURSOR_UP;
   handle(definition);
 }
 
