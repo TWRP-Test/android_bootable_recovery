@@ -282,8 +282,44 @@ std::vector<std::vector<keyboard::key>> keyboard::symbol_rows() const {
   rows.push_back(characters("-/:;()$&@_"));
 
   std::vector<key> third;
-  third.push_back({key_kind::CHARACTER, "#", "#", 1.5f, false, false, false, 0});
+  // The 1.5f slot on the left of row 3 opens the second symbol page, which
+  // carries the ASCII punctuation this page lacks.
+  third.push_back({key_kind::TO_SYMBOLS_2, "=\\<", "", 1.5f, false, false, true, 0});
   for (key& k : characters("+=%!?*")) third.push_back(k);
+  third.push_back({key_kind::BACKSPACE, LV_SYMBOL_BACKSPACE, "", 1.5f, true, false, true, 0});
+  rows.push_back(third);
+
+  std::vector<key> fourth;
+  fourth.push_back({key_kind::TO_LETTERS, "ABC", "", 1.7f, false, false, true, 0});
+  fourth.push_back({key_kind::CHARACTER, ",", ",", 1.0f, false, false, false, 0});
+  fourth.push_back({key_kind::CHARACTER, "", " ", 5.0f, false, false, false, 0});
+  fourth.push_back({key_kind::CHARACTER, ".", ".", 1.0f, false, false, false, 0});
+  fourth.push_back({key_kind::ENTER, LV_SYMBOL_NEW_LINE, "", 1.7f, true, true, false, 0});
+  rows.push_back(fourth);
+  return rows;
+}
+
+// Second symbol page: the printable ASCII punctuation the first page misses
+// (backslash, backtick, brackets, braces, caret, pipe, tilde, angle quotes).
+// The two pages together cover all 32 printable ASCII punctuation marks.
+std::vector<std::vector<keyboard::key>> keyboard::symbol2_rows() const {
+  auto characters = [](const char* source) {
+    std::vector<key> row;
+    for (const char* c = source; *c != '\0'; ++c) {
+      std::string text(1, *c);
+      row.push_back({key_kind::CHARACTER, text, text, 1.0f, false, false, false, 0});
+    }
+    return row;
+  };
+
+  std::vector<std::vector<key>> rows;
+  rows.push_back(characters("\\`[]{}^|~"));
+  rows.push_back(characters("<>\"'=+%!?*"));
+
+  std::vector<key> third;
+  // Back to the first symbol page.
+  third.push_back({key_kind::TO_SYMBOLS, "123", "", 1.5f, false, false, true, 0});
+  for (key& k : characters("#&@$;:/")) third.push_back(k);
   third.push_back({key_kind::BACKSPACE, LV_SYMBOL_BACKSPACE, "", 1.5f, true, false, true, 0});
   rows.push_back(third);
 
@@ -499,9 +535,10 @@ void keyboard::build_rows() {
   const bool has_function_row = !function_keys.empty();
   if (has_function_row) rows.push_back(function_keys);
   if (shell_row_) rows.push_back(shell_row());
-  for (auto& row : layout_ == keyboard_layout::LETTERS   ? letter_rows()
-                   : layout_ == keyboard_layout::SYMBOLS ? symbol_rows()
-                                                         : number_rows())
+  for (auto& row : layout_ == keyboard_layout::LETTERS    ? letter_rows()
+                   : layout_ == keyboard_layout::SYMBOLS  ? symbol_rows()
+                   : layout_ == keyboard_layout::SYMBOLS_2 ? symbol2_rows()
+                                                           : number_rows())
     rows.push_back(row);
 
   size_t total = 0;
@@ -642,6 +679,10 @@ void keyboard::handle(const key& definition) {
       break;
     case key_kind::TO_SYMBOLS:
       layout_ = keyboard_layout::SYMBOLS;
+      build_rows();
+      break;
+    case key_kind::TO_SYMBOLS_2:
+      layout_ = keyboard_layout::SYMBOLS_2;
       build_rows();
       break;
     case key_kind::TO_LETTERS:

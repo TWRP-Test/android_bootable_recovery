@@ -19,6 +19,7 @@ namespace gui2_components {
 enum class keyboard_layout {
   LETTERS,
   SYMBOLS,
+  SYMBOLS_2,
   NUMBER,
 };
 
@@ -121,6 +122,7 @@ class keyboard {
     BACKSPACE,
     ENTER,
     TO_SYMBOLS,
+    TO_SYMBOLS_2,
     TO_LETTERS,
     HIDE,
     CTRL,
@@ -164,6 +166,7 @@ class keyboard {
   std::vector<key> shell_row() const;
   std::vector<std::vector<key>> letter_rows() const;
   std::vector<std::vector<key>> symbol_rows() const;
+  std::vector<std::vector<key>> symbol2_rows() const;
   std::vector<std::vector<key>> number_rows() const;
 
   lv_obj_t* root_ = nullptr;  // Fixed clipping viewport above navigation.
