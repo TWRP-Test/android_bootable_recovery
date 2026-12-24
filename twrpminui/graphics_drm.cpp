@@ -339,11 +339,13 @@ int MinuiBackendDrm::AtomicPopulatePlane(int plane, drmModeAtomicReqPtr atomic_r
   crtc_x = (width/number_of_lms) * plane;
 
   /* populate z-order property required for 4 layer mixer */
-  if (number_of_lms == 4)
+  // TWRP: only then, as it is immutable in other drivers (Exynos) and makes
+  // them reject the whole commit.
+  if (number_of_lms == 4) {
     zpos = plane >> 1;
-
-  atomic_add_prop_to_plane(plane_res, atomic_req,
-                           plane_res[plane].plane->plane_id, "zpos", zpos);
+    atomic_add_prop_to_plane(plane_res, atomic_req,
+                             plane_res[plane].plane->plane_id, "zpos", zpos);
+  }
 
   if (atomic_add_prop_to_plane(plane_res, atomic_req,
                                plane_res[plane].plane->plane_id, "FB_ID",
